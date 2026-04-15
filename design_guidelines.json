@@ -1,0 +1,85 @@
+{
+  "theme": "LIGHT",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "design_philosophy": "The Transparent Engine. This B2B SaaS system avoids fluff and presents an authoritative, highly functional interface with sharp corners, clear data hierarchies, and one primary signal color (Electric Blue). It focuses heavily on 'Time to Value' via a progressive 8-step wizard.",
+  "typography": {
+    "heading_font": "Outfit",
+    "body_font": "IBM Plex Sans",
+    "mono_font": "JetBrains Mono",
+    "scale_rules": "H1 max text-5xl with tracking-tight. Overlines are uppercase text-xs tracking-[0.2em]."
+  },
+  "colors": {
+    "background": "#FFFFFF",
+    "surface": "#FAFAFA",
+    "border": "#E4E4E7",
+    "text": "#0A0A0A",
+    "text_muted": "#71717A",
+    "primary": "#0052FF",
+    "primary_hover": "#003ECC",
+    "success": "#00C853",
+    "warning": "#FFD600"
+  },
+  "layout_strategies": {
+    "activation_page": "Split screen. Right side is a minimal activation form centered vertically. Left side is a full-bleed abstract bright background with large brand typography overlay (max bg-black/10 for contrast).",
+    "setup_wizard": "2-column layout. Left sidebar (w-72 or w-80) displays vertical progressive steps (1 to 8) with completion indicators. Right main content area holds the active form with generous padding (p-12) and next/back navigation at the bottom. Use conditional rendering for the active step.",
+    "control_center": "Standard dashboard F-pattern. Collapsible left sidebar for tabs (Status, Runtime, Connectors, Widget, Embed). Main area uses a tight Grid Borders design (1px grid lines separating widgets and data points).",
+    "widget_preview": "A floating Glassmorphism or Neumorphic chat window pinned to the bottom right of a mock website background, showcasing the user's current design configurations dynamically."
+  },
+  "component_rules": {
+    "cards": "Flat, sharp borders (rounded-md), 1px solid border-border, no shadow by default. Hover adds shadow-sm.",
+    "buttons": "rounded-md. Primary: Solid bg-primary text-white. Secondary: border border-border text-text hover:bg-surface.",
+    "inputs": "Shadcn default styles but customized with rounded-md and focus:ring-primary focus:border-primary.",
+    "wizard_progress": "Vertical step list. Active step is bold text-black with a primary color left-border highlight. Inactive steps are text-muted.",
+    "embed_code": "Code blocks must use JetBrains Mono, dark bg-zinc-950 text-zinc-300, and include a copy-to-clipboard button.",
+    "connectors_upload": "Dashed borders for dropzones. `border-zinc-300 border-dashed rounded-lg p-12 hover:bg-zinc-50`."
+  },
+  "animations": {
+    "page_transition": "Framer Motion: fade in, y: 10 to y: 0.",
+    "wizard_step": "Framer Motion: slide from right to left (x: 20 to x: 0) and opacity 0 to 1 for smooth progressive disclosure.",
+    "hover_states": "Buttons and links transition-colors duration-200."
+  },
+  "iconography": "Phosphor Icons (@phosphor-icons/react). Use 'regular' or 'bold' weight to match the brutalist Swiss feel.",
+  "media": {
+    "activation_bg": {
+      "url": "https://images.unsplash.com/photo-1585758874546-c593da5f29e7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDV8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMHNvZnQlMjBicmlnaHQlMjBsaWdodCUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzc2MjQzODIzfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract bright painting used for the left side of the activation page."
+    },
+    "bot_avatar": {
+      "url": "https://images.unsplash.com/photo-1646457633886-06ad0aeaa2bb?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTZ8MHwxfHNlYXJjaHwxfHxtaW5pbWFsaXN0JTIwcm9ib3QlMjBoZWFkJTIwaWNvbnxlbnwwfHx8fDE3NzYyNDM4MjN8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Default avatar for the bot identity setup."
+    },
+    "customer_support_1": {
+      "url": "https://images.unsplash.com/photo-1702669010463-3f2088abc0e9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2OTV8MHwxfHNlYXJjaHwxfHxjdXN0b21lciUyMHN1cHBvcnQlMjBhZ2VudCUyMHBvcnRyYWl0fGVufDB8fHx8MTc3NjI0MzgwOHww&ixlib=rb-4.1.0&q=85",
+      "description": "Avatar for a human support agent shown in the chat widget preview."
+    },
+    "customer_support_2": {
+      "url": "https://images.unsplash.com/photo-1603714228681-b399854b8f80?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2OTV8MHwxfHNlYXJjaHwyfHxjdXN0b21lciUyMHN1cHBvcnQlMjBhZ2VudCUyMHBvcnRyYWl0fGVufDB8fHx8MTc3NjI0MzgwOHww&ixlib=rb-4.1.0&q=85",
+      "description": "Secondary human agent avatar for preview mode."
+    },
+    "integration_logo_1": {
+      "url": "https://images.unsplash.com/photo-1760037028517-e5cc6e3ebd3e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzV8MHwxfHNlYXJjaHwxfHxtaW5pbWFsaXN0JTIwYnJhbmQlMjBsb2dvfGVufDB8fHx8MTc3NjI0MzgyM3ww&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract logo to simulate 'Auth Gate' or target App DB Connector in the Control Center."
+    },
+    "integration_logo_2": {
+      "url": "https://images.unsplash.com/photo-1769984867572-10dea95bd4f1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzV8MHwxfHNlYXJjaHwyfHxtaW5pbWFsaXN0JTIwYnJhbmQlMjBsb2dvfGVufDB8fHx8MTc3NjI0MzgyM3ww&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract logo to simulate REST API Connector."
+    },
+    "fallback_bg": {
+      "url": "https://images.unsplash.com/photo-1770321428579-4d1ddcdf0225?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODF8MHwxfHNlYXJjaHwyfHxtaW5pbWFsaXN0JTIwZ2VvbWV0cmljJTIwYWJzdHJhY3QlMjB3aGl0ZSUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzc2MjQzODA4fDA&ixlib=rb-4.1.0&q=85",
+      "description": "Minimalist geometric background for any empty states or large widget preview backdrops."
+    }
+  },
+  "accessibility_and_testing": {
+    "test_ids": "Every button, input, tab, and wizard navigation step MUST include a role-based data-testid (e.g., data-testid='wizard-next-button', data-testid='activate-submit').",
+    "contrast": "Ensure all text, especially grey text (text-muted), passes the 4.5:1 ratio against the white background. Hover states MUST explicitly set text color."
+  },
+  "instructions_to_main_agent": [
+    "Load fonts from Google Fonts: 'Outfit' (weights 300..800) for headings, 'IBM Plex Sans' (weights 400..700) for body, and 'JetBrains Mono' for code snippets.",
+    "Install Phosphor Icons: `yarn add @phosphor-icons/react`.",
+    "Install Framer Motion: `yarn add framer-motion`.",
+    "Do NOT overuse the Shadcn Card component in the Dashboard. Build pure HTML/Tailwind grids for data views with `border-collapse` and raw borders (`border-r border-b`) to create the 'Grid Borders' tech look.",
+    "For the 8-step wizard, ensure state is managed at a high level (parent component) so navigating Back/Next preserves data inputs.",
+    "Implement the Chat Widget preview as a live-updating floating window component within the Wizard ('Design' step) and the Control Center.",
+    "Document upload step should feature a dashed-border drag-and-drop zone using standard HTML5 + Tailwind UI (mocking the upload behavior is fine)."
+  ]
+}
