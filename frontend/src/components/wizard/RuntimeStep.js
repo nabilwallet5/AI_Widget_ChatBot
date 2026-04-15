@@ -19,7 +19,8 @@ export default function RuntimeStep({ config, updateConfig }) {
             <Label className="text-sm font-body text-zinc-700 mb-1.5 block">Preferred runtime base URL</Label>
             <Input data-testid="runtime-url-input" value={config.runtime_url}
               onChange={e => updateConfig({ runtime_url: e.target.value })}
-              className="h-11 rounded-lg border-zinc-200 font-mono text-sm" />
+              className="h-11 rounded-lg border-zinc-200 font-mono text-sm"
+              placeholder="https://chatbot.company.com" />
             <p className="text-xs text-zinc-400 font-body mt-1">Use the URL you want embed generation and widget runtime to use consistently. Example: https://chatbot.company.com</p>
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -27,13 +28,15 @@ export default function RuntimeStep({ config, updateConfig }) {
               <Label className="text-sm font-body text-zinc-700 mb-1.5 block">Local bind host</Label>
               <Input data-testid="runtime-host-input" value={config.bind_host}
                 onChange={e => updateConfig({ bind_host: e.target.value })}
-                className="h-11 rounded-lg border-zinc-200 font-mono text-sm" />
+                className="h-11 rounded-lg border-zinc-200 font-mono text-sm"
+                placeholder="0.0.0.0" />
             </div>
             <div>
               <Label className="text-sm font-body text-zinc-700 mb-1.5 block">Local bind port</Label>
               <Input data-testid="runtime-port-input" value={config.bind_port}
                 onChange={e => updateConfig({ bind_port: e.target.value })}
-                className="h-11 rounded-lg border-zinc-200 font-mono text-sm" />
+                className="h-11 rounded-lg border-zinc-200 font-mono text-sm"
+                placeholder="8001" />
             </div>
           </div>
           <div>
@@ -41,7 +44,8 @@ export default function RuntimeStep({ config, updateConfig }) {
             <Textarea data-testid="runtime-domains-input"
               value={(config.allowed_domains || []).join("\n")}
               onChange={e => updateConfig({ allowed_domains: e.target.value.split("\n").filter(d => d.trim()) })}
-              className="rounded-lg border-zinc-200 min-h-[100px] font-mono text-sm" />
+              className="rounded-lg border-zinc-200 min-h-[100px] font-mono text-sm"
+              placeholder={"localhost:3000\n127.0.0.1:3000\nlocalhost"} />
           </div>
           <div>
             <Label className="text-sm font-body text-zinc-700 mb-1.5 block">AI provider mode</Label>

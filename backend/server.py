@@ -122,14 +122,14 @@ async def admin_login(inp: AdminLoginInput):
 # ==================== SETUP CONFIG (single bot) ====================
 class SetupConfig(BaseModel):
     # Identity
-    bot_name: str = "Local Support Assistant"
-    icon_text: str = "LS"
-    welcome_message: str = "Welcome — ask anything about installation, onboarding, or support."
+    bot_name: str = ""
+    icon_text: str = ""
+    welcome_message: str = ""
     # Runtime
-    runtime_url: str = "http://localhost:3000"
-    bind_host: str = "0.0.0.0"
-    bind_port: str = "8001"
-    allowed_domains: List[str] = ["localhost:3000", "127.0.0.1:3000", "localhost", "http://localhost:3000"]
+    runtime_url: str = ""
+    bind_host: str = ""
+    bind_port: str = ""
+    allowed_domains: List[str] = []
     ai_provider: str = "placeholder"
     ai_model: str = ""
     custom_api_key: str = ""
@@ -138,12 +138,12 @@ class SetupConfig(BaseModel):
     accent_color: str = "#14746F"
     theme: str = "light"
     widget_position: str = "bottom-right"
-    launcher_label: str = "Open assistant"
+    launcher_label: str = ""
     avatar_mode: str = "initials"
     avatar_url: str = ""
     avatar_filename: str = ""
     teaser_enabled: bool = True
-    teaser_text: str = "Please ask me"
+    teaser_text: str = ""
     teaser_position: str = "left"
     teaser_animation: str = "fade"
     teaser_hide_when_open: bool = True
@@ -151,26 +151,26 @@ class SetupConfig(BaseModel):
     # Connectors - FAQ
     faqs: List[dict] = []
     # Connectors - Website
-    website_url: str = "https://example.com"
+    website_url: str = ""
     # Connectors - REST API
-    rest_api_url: str = "https://httpbin.org/get"
+    rest_api_url: str = ""
     rest_api_method: str = "GET"
     rest_api_token: str = ""
     rest_api_headers: str = "{}"
     # Target App Config
-    target_app_name: str = "My Web App"
-    target_app_domain: str = "https://myapp.com"
-    db_host: str = "127.0.0.1"
-    db_port: str = "3306"
-    db_name: str = "my_database"
-    db_user: str = "db_user"
+    target_app_name: str = ""
+    target_app_domain: str = ""
+    db_host: str = ""
+    db_port: str = ""
+    db_name: str = ""
+    db_user: str = ""
     db_password: str = ""
-    search_table: str = "products"
-    search_column: str = "description"
+    search_table: str = ""
+    search_column: str = ""
     # Security
     jwt_secret_config: str = ""
     jwt_algorithm: str = "HS256"
-    cors_origins: str = "https://myapp.com,https://www.myapp.com"
+    cors_origins: str = ""
     # Auth Gate
     require_auth: bool = False
     auth_method: str = "localStorage"

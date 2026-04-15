@@ -128,6 +128,7 @@ export default function DesignStep({ config, updateConfig }) {
               value={config.launcher_label}
               onChange={(e) => updateConfig({ launcher_label: e.target.value })}
               className="h-9 rounded-lg border-zinc-200 text-sm"
+              placeholder="Open assistant"
             />
           </div>
 
@@ -192,6 +193,7 @@ export default function DesignStep({ config, updateConfig }) {
                   value={config.teaser_text}
                   onChange={(e) => updateConfig({ teaser_text: e.target.value })}
                   className="h-9 rounded-lg border-zinc-200 text-sm"
+                  placeholder="Please ask me"
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <div>

@@ -67,7 +67,7 @@ export default function ConnectorsStep({ config, updateConfig }) {
         <h3 className="font-heading text-sm text-zinc-900 mb-1">Website URL connector</h3>
         <p className="text-xs text-zinc-400 font-body mb-2">Fetch text from a single website URL and return the first useful matching snippet.</p>
         <Input data-testid="conn-url" value={config.website_url} onChange={e => updateConfig({ website_url: e.target.value })}
-          className="h-9 rounded-lg border-zinc-200 font-mono text-sm" />
+          className="h-9 rounded-lg border-zinc-200 font-mono text-sm" placeholder="https://example.com" />
       </section>
 
       {/* REST API */}
@@ -76,7 +76,7 @@ export default function ConnectorsStep({ config, updateConfig }) {
         <p className="text-xs text-zinc-400 font-body mb-2">GET or POST only in this phase, with bearer token and custom headers support.</p>
         <div className="space-y-2">
           <Input data-testid="conn-api" value={config.rest_api_url} onChange={e => updateConfig({ rest_api_url: e.target.value })}
-            className="h-9 rounded-lg border-zinc-200 font-mono text-sm" />
+            className="h-9 rounded-lg border-zinc-200 font-mono text-sm" placeholder="https://httpbin.org/get" />
           <div className="grid grid-cols-2 gap-2">
             <Select value={config.rest_api_method} onValueChange={v => updateConfig({ rest_api_method: v })}>
               <SelectTrigger data-testid="conn-method" className="h-9 rounded-lg border-zinc-200 text-sm"><SelectValue /></SelectTrigger>
@@ -113,37 +113,37 @@ export default function ConnectorsStep({ config, updateConfig }) {
         <p className="uppercase text-[10px] tracking-[0.15em] text-zinc-400 font-body font-medium mb-2">App Info</p>
         <div className="grid grid-cols-2 gap-3 mb-4">
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">App name</Label>
-            <Input data-testid="tgt-name" value={config.target_app_name} onChange={e => updateConfig({ target_app_name: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-name" value={config.target_app_name} onChange={e => updateConfig({ target_app_name: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="My Web App" /></div>
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">Widget default domain</Label>
-            <Input data-testid="tgt-domain" value={config.target_app_domain} onChange={e => updateConfig({ target_app_domain: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-domain" value={config.target_app_domain} onChange={e => updateConfig({ target_app_domain: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="https://myapp.com" /></div>
         </div>
 
         <p className="uppercase text-[10px] tracking-[0.15em] text-zinc-400 font-body font-medium mb-2">Database Connection</p>
         <div className="grid grid-cols-2 gap-3 mb-3">
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">DB host</Label>
-            <Input data-testid="tgt-host" value={config.db_host} onChange={e => updateConfig({ db_host: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm font-mono" /></div>
+            <Input data-testid="tgt-host" value={config.db_host} onChange={e => updateConfig({ db_host: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm font-mono" placeholder="127.0.0.1" /></div>
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">DB port</Label>
-            <Input data-testid="tgt-port" value={config.db_port} onChange={e => updateConfig({ db_port: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm font-mono" /></div>
+            <Input data-testid="tgt-port" value={config.db_port} onChange={e => updateConfig({ db_port: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm font-mono" placeholder="3306" /></div>
         </div>
         <div className="grid grid-cols-3 gap-3 mb-3">
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">Database name</Label>
-            <Input data-testid="tgt-db" value={config.db_name} onChange={e => updateConfig({ db_name: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-db" value={config.db_name} onChange={e => updateConfig({ db_name: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="my_database" /></div>
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">DB user</Label>
-            <Input data-testid="tgt-user" value={config.db_user} onChange={e => updateConfig({ db_user: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-user" value={config.db_user} onChange={e => updateConfig({ db_user: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="db_user" /></div>
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">DB password</Label>
-            <Input data-testid="tgt-pw" type="password" value={config.db_password} onChange={e => updateConfig({ db_password: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-pw" type="password" value={config.db_password} onChange={e => updateConfig({ db_password: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="********" /></div>
         </div>
         <div className="grid grid-cols-2 gap-3 mb-4">
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">Search table (optional)</Label>
-            <Input data-testid="tgt-table" value={config.search_table} onChange={e => updateConfig({ search_table: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-table" value={config.search_table} onChange={e => updateConfig({ search_table: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="products" /></div>
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">Search column (optional)</Label>
-            <Input data-testid="tgt-col" value={config.search_column} onChange={e => updateConfig({ search_column: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-col" value={config.search_column} onChange={e => updateConfig({ search_column: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="description" /></div>
         </div>
 
         <p className="uppercase text-[10px] tracking-[0.15em] text-zinc-400 font-body font-medium mb-2">Security & CORS</p>
         <div className="grid grid-cols-2 gap-3 mb-3">
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">JWT secret</Label>
-            <Input data-testid="tgt-jwt" type="password" value={config.jwt_secret_config} onChange={e => updateConfig({ jwt_secret_config: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+            <Input data-testid="tgt-jwt" type="password" value={config.jwt_secret_config} onChange={e => updateConfig({ jwt_secret_config: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="********" /></div>
           <div><Label className="text-xs text-zinc-500 mb-1 block font-body">JWT algorithm</Label>
             <Select value={config.jwt_algorithm} onValueChange={v => updateConfig({ jwt_algorithm: v })}>
               <SelectTrigger className="h-9 rounded-lg border-zinc-200 text-sm"><SelectValue /></SelectTrigger>
@@ -151,7 +151,7 @@ export default function ConnectorsStep({ config, updateConfig }) {
             </Select></div>
         </div>
         <div><Label className="text-xs text-zinc-500 mb-1 block font-body">CORS origins</Label>
-          <Input data-testid="tgt-cors" value={config.cors_origins} onChange={e => updateConfig({ cors_origins: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" /></div>
+          <Input data-testid="tgt-cors" value={config.cors_origins} onChange={e => updateConfig({ cors_origins: e.target.value })} className="h-9 rounded-lg border-zinc-200 text-sm" placeholder="https://myapp.com,https://www.myapp.com" /></div>
       </section>
 
       {/* Auth Gate */}
