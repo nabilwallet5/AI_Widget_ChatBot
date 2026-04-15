@@ -3,6 +3,12 @@ import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
+function getModelPlaceholder(provider) {
+  if (provider === "openai") return "gpt-4o-mini";
+  if (provider === "ollama") return "phi3.5";
+  return "";
+}
+
 export default function RuntimeStep({ config, updateConfig }) {
   return (
     <div data-testid="wizard-runtime-step">
@@ -59,7 +65,7 @@ export default function RuntimeStep({ config, updateConfig }) {
                 <Input data-testid="runtime-model-input" value={config.ai_model}
                   onChange={e => updateConfig({ ai_model: e.target.value })}
                   className="h-10 rounded-lg border-zinc-200 font-mono text-sm"
-                  placeholder={config.ai_provider === "openai" ? "gpt-4o-mini" : config.ai_provider === "ollama" ? "phi3.5" : ""} />
+                  placeholder={getModelPlaceholder(config.ai_provider)} />
               </div>
               <div>
                 <Label className="text-sm font-body text-zinc-700 mb-1.5 block">API key (optional)</Label>

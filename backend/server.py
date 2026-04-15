@@ -4,7 +4,10 @@ load_dotenv()
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, UploadFile, File
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-import os, logging, uuid, json
+import os
+import logging
+import uuid
+import json
 from pathlib import Path
 from pydantic import BaseModel
 from typing import Optional, List
@@ -137,6 +140,8 @@ class SetupConfig(BaseModel):
     widget_position: str = "bottom-right"
     launcher_label: str = "Open assistant"
     avatar_mode: str = "initials"
+    avatar_url: str = ""
+    avatar_filename: str = ""
     teaser_enabled: bool = True
     teaser_text: str = "Please ask me"
     teaser_position: str = "left"
@@ -249,13 +254,14 @@ async def widget_chat(widget_key: str, msg: ChatMessage):
 
 async def generate_ai_response(config, user_message, history):
     provider = config.get("ai_provider", "placeholder")
+    faqs = config.get("faqs", [])
+
+    # Check FAQs first regardless of provider
+    faq_answer = _match_faq(faqs, user_message)
+
     if provider == "placeholder":
-        # Check FAQs first
-        faqs = config.get("faqs", [])
-        for faq in faqs:
-            q = faq.get("question", "").lower()
-            if q and (q in user_message.lower() or user_message.lower() in q):
-                return faq.get("answer", "")
+        if faq_answer:
+            return faq_answer
         return f"[Placeholder] I'm {config.get('bot_name', 'your assistant')}. This is a simulated reply. Configure an AI provider in Runtime settings for real responses."
 
     try:
@@ -263,26 +269,11 @@ async def generate_ai_response(config, user_message, history):
         api_key = config.get("custom_api_key") or EMERGENT_KEY
         session_id = f"installer-{datetime.now(timezone.utc).strftime('%Y%m%d%H')}"
 
-        system_parts = [f"You are {config.get('bot_name', 'Support Assistant')}."]
-        system_parts.append(config.get("welcome_message", ""))
-        faqs = config.get("faqs", [])
-        if faqs:
-            faq_text = "\n".join([f"Q: {f.get('question','')}\nA: {f.get('answer','')}" for f in faqs])
-            system_parts.append(f"Use these FAQs:\n{faq_text}")
-        # Add uploaded file knowledge
-        files = await db.uploaded_files.find({"is_deleted": False}, {"_id": 0, "text_content": 1, "original_filename": 1}).to_list(20)
-        for f in files:
-            if f.get("text_content"):
-                system_parts.append(f"Document '{f.get('original_filename', 'file')}': {f['text_content'][:5000]}")
+        system_msg = await _build_system_message(config)
+        chat = LlmChat(api_key=api_key, session_id=session_id, system_message=system_msg)
 
-        chat = LlmChat(api_key=api_key, session_id=session_id, system_message=" ".join(system_parts))
         model = config.get("ai_model", "gpt-4o-mini")
-        if provider == "openai":
-            chat.with_model("openai", model or "gpt-4o-mini")
-        elif provider == "anthropic":
-            chat.with_model("anthropic", model or "claude-sonnet-4-5-20250929")
-        elif provider == "gemini":
-            chat.with_model("gemini", model or "gemini-2.5-flash")
+        _select_model(chat, provider, model)
 
         # Replay recent history
         for h in history[-6:]:
@@ -293,10 +284,8 @@ async def generate_ai_response(config, user_message, history):
         return response
     except Exception as e:
         logger.error(f"AI error: {e}")
-        faqs = config.get("faqs", [])
-        for faq in faqs:
-            if faq.get("question", "").lower() in user_message.lower():
-                return faq.get("answer", "")
+        if faq_answer:
+            return faq_answer
         return f"I'm {config.get('bot_name', 'your assistant')}. AI provider error. Please check configuration."
 
 @api_router.get("/conversations")
@@ -307,6 +296,73 @@ async def get_conversations():
 async def get_messages(conversation_id: str):
     return await db.messages.find({"conversation_id": conversation_id}, {"_id": 0}).sort("timestamp", 1).to_list(500)
 
+import io as _io
+
+def _extract_text_from_file(data: bytes, ext: str) -> str:
+    """Extract text content from uploaded file based on extension."""
+    if ext == "pdf":
+        from PyPDF2 import PdfReader
+        reader = PdfReader(_io.BytesIO(data))
+        return "\n".join([page.extract_text() or "" for page in reader.pages])
+    if ext == "docx":
+        from docx import Document
+        doc = Document(_io.BytesIO(data))
+        return "\n".join([p.text for p in doc.paragraphs])
+    if ext == "pptx":
+        from pptx import Presentation
+        prs = Presentation(_io.BytesIO(data))
+        parts = []
+        for slide in prs.slides:
+            for shape in slide.shapes:
+                if hasattr(shape, "text"):
+                    parts.append(shape.text)
+        return "\n".join(parts)
+    if ext in ("txt", "csv"):
+        return data.decode("utf-8", errors="ignore")
+    return ""
+
+
+def _match_faq(faqs: list, user_message: str) -> str | None:
+    """Check FAQs for a matching answer. Returns answer or None."""
+    msg_lower = user_message.lower()
+    for faq in faqs:
+        q = faq.get("question", "").lower()
+        if q and (q in msg_lower or msg_lower in q):
+            return faq.get("answer", "")
+    return None
+
+
+async def _build_system_message(config: dict) -> str:
+    """Build system message from bot config, FAQs, and uploaded docs."""
+    parts = [f"You are {config.get('bot_name', 'Support Assistant')}."]
+    parts.append(config.get("welcome_message", ""))
+
+    faqs = config.get("faqs", [])
+    if faqs:
+        faq_text = "\n".join([f"Q: {f.get('question','')}\nA: {f.get('answer','')}" for f in faqs])
+        parts.append(f"Use these FAQs:\n{faq_text}")
+
+    files = await db.uploaded_files.find(
+        {"is_deleted": False}, {"_id": 0, "text_content": 1, "original_filename": 1}
+    ).to_list(20)
+    for f in files:
+        if f.get("text_content"):
+            parts.append(f"Document '{f.get('original_filename', 'file')}': {f['text_content'][:5000]}")
+
+    return " ".join(parts)
+
+
+def _select_model(chat, provider: str, model: str):
+    """Configure the LlmChat with the correct provider and model."""
+    provider_defaults = {
+        "openai": "gpt-4o-mini",
+        "anthropic": "claude-sonnet-4-5-20250929",
+        "gemini": "gemini-2.5-flash",
+    }
+    if provider in provider_defaults:
+        chat.with_model(provider, model or provider_defaults[provider])
+
+
 # ==================== FILE UPLOAD ====================
 @api_router.post("/upload")
 async def upload_file(file: UploadFile = File(...)):
@@ -316,26 +372,7 @@ async def upload_file(file: UploadFile = File(...)):
 
     text_content = ""
     try:
-        if ext == "pdf":
-            from PyPDF2 import PdfReader
-            import io
-            reader = PdfReader(io.BytesIO(data))
-            text_content = "\n".join([page.extract_text() or "" for page in reader.pages])
-        elif ext == "docx":
-            from docx import Document
-            import io
-            doc = Document(io.BytesIO(data))
-            text_content = "\n".join([p.text for p in doc.paragraphs])
-        elif ext == "pptx":
-            from pptx import Presentation
-            import io
-            prs = Presentation(io.BytesIO(data))
-            for slide in prs.slides:
-                for shape in slide.shapes:
-                    if hasattr(shape, "text"):
-                        text_content += shape.text + "\n"
-        elif ext in ("txt", "csv"):
-            text_content = data.decode("utf-8", errors="ignore")
+        text_content = _extract_text_from_file(data, ext)
     except Exception as e:
         logger.error(f"Text extraction error: {e}")
 
@@ -406,7 +443,8 @@ async def export_conversation(req: ReportRequest):
         text = "\n".join([f"[{m['role']}] {m['content']}" for m in msgs])
         return Response(content=text, media_type="text/plain", headers={"Content-Disposition": f"attachment; filename=chat_{req.conversation_id}.txt"})
     elif req.format == "csv":
-        import csv, io
+        import csv
+        import io
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(["timestamp", "role", "content"])

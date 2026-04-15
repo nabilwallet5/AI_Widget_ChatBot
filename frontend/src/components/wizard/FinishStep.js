@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "../ui/button";
 import { CheckCircle, WarningCircle, Rocket, ArrowClockwise } from "@phosphor-icons/react";
 import axios from "axios";
@@ -9,16 +9,19 @@ export default function FinishStep({ onFinish }) {
   const [checks, setChecks] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const runChecks = async () => {
+  const runChecks = useCallback(async () => {
     setLoading(true);
     try {
       const { data } = await axios.get(`${API}/health`);
       setChecks(data);
-    } catch {}
-    finally { setLoading(false); }
-  };
+    } catch (error) {
+      console.error("Health check failed:", error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  useEffect(() => { runChecks(); }, []);
+  useEffect(() => { runChecks(); }, [runChecks]);
 
   const icon = (s) => s === "ok"
     ? <CheckCircle size={18} weight="fill" className="text-green-500" />

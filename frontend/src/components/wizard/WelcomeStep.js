@@ -15,12 +15,12 @@ export default function WelcomeStep() {
           </p>
           <div className="space-y-2">
             {[
-              "SQLite-first internal storage for local installs",
-              "External connector layer prepared for API, files, and website sources",
-              "Widget → Backend → Connector layer architecture"
-            ].map((item, i) => (
-              <div key={i} className="bg-zinc-50 border border-zinc-200 rounded-lg px-4 py-3">
-                <p className="text-sm text-zinc-700 font-body">{item}</p>
+              { id: "sqlite", text: "SQLite-first internal storage for local installs" },
+              { id: "connector", text: "External connector layer prepared for API, files, and website sources" },
+              { id: "arch", text: "Widget → Backend → Connector layer architecture" },
+            ].map((item) => (
+              <div key={item.id} className="bg-zinc-50 border border-zinc-200 rounded-lg px-4 py-3">
+                <p className="text-sm text-zinc-700 font-body">{item.text}</p>
               </div>
             ))}
           </div>

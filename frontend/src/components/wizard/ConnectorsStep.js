@@ -53,7 +53,7 @@ export default function ConnectorsStep({ config, updateConfig }) {
         {(config.faqs || []).length > 0 && (
           <div className="mt-3 space-y-1">
             {config.faqs.map((f, i) => (
-              <div key={i} className="flex items-start gap-2 bg-zinc-50 border border-zinc-100 rounded-lg p-2 text-xs">
+              <div key={`faq-${f.question}-${i}`} className="flex items-start gap-2 bg-zinc-50 border border-zinc-100 rounded-lg p-2 text-xs">
                 <div className="flex-1"><b>Q:</b> {f.question}<br/><span className="text-zinc-500">A: {f.answer}</span></div>
                 <button onClick={() => removeFaq(i)} className="text-red-400 hover:text-red-600 shrink-0"><Trash size={12} /></button>
               </div>
@@ -98,8 +98,8 @@ export default function ConnectorsStep({ config, updateConfig }) {
           <input type="file" className="hidden" onChange={handleUpload} disabled={uploading} accept=".pdf,.docx,.pptx,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.gif,.webp" />
         </label>
         {uploadedFiles.length > 0 && (
-          <div className="mt-2 space-y-1">{uploadedFiles.map((f, i) => (
-            <div key={i} className="text-xs text-zinc-600 bg-zinc-50 rounded-lg px-3 py-1.5 font-body">{f.original_filename}</div>
+          <div className="mt-2 space-y-1">{uploadedFiles.map((f) => (
+            <div key={f.id || f.original_filename} className="text-xs text-zinc-600 bg-zinc-50 rounded-lg px-3 py-1.5 font-body">{f.original_filename}</div>
           ))}</div>
         )}
         {uploadedFiles.length === 0 && <p className="text-xs text-zinc-400 mt-2 text-center font-body">No local files saved yet.</p>}

@@ -31,6 +31,7 @@ export default function SetupWizard() {
   const { setSetupCompleted } = useAppState();
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
+  const [maxStep, setMaxStep] = useState(1);
   const [config, setConfig] = useState({
     bot_name: "Local Support Assistant", icon_text: "LS",
     welcome_message: "Welcome — ask anything about installation, onboarding, or support.",
@@ -39,6 +40,7 @@ export default function SetupWizard() {
     ai_provider: "placeholder", ai_model: "", custom_api_key: "", custom_api_endpoint: "",
     accent_color: "#14746F", theme: "light", widget_position: "bottom-right",
     launcher_label: "Open assistant", avatar_mode: "initials",
+    avatar_url: "", avatar_filename: "",
     teaser_enabled: true, teaser_text: "Please ask me", teaser_position: "left",
     teaser_animation: "fade", teaser_hide_when_open: true, border_radius: 24,
     faqs: [], website_url: "https://example.com",
@@ -54,17 +56,22 @@ export default function SetupWizard() {
   });
 
   useEffect(() => {
-    const load = async () => {
+    const loadSavedConfig = async () => {
       try {
         const { data } = await axios.get(`${API}/setup/load`);
         if (data && data.bot_name) {
           setConfig(prev => ({ ...prev, ...data }));
-          if (data.setup_step && data.setup_step > 1) setStep(data.setup_step);
+          if (data.setup_step && data.setup_step > 1) {
+            setStep(data.setup_step);
+            setMaxStep(data.setup_step);
+          }
         }
-      } catch {}
+      } catch (error) {
+        console.error("Failed to load saved config:", error);
+      }
     };
-    load();
-  }, []);
+    loadSavedConfig();
+  }, []); // API is a module-level constant, safe to omit
 
   const saveConfig = useCallback(async (updates, newStep) => {
     const updated = { ...config, ...updates, setup_step: newStep || step };
@@ -76,6 +83,7 @@ export default function SetupWizard() {
     const nextStep = Math.min(step + 1, 8);
     await saveConfig({}, nextStep);
     setStep(nextStep);
+    setMaxStep(prev => Math.max(prev, nextStep));
   };
   const goBack = () => setStep(Math.max(step - 1, 1));
 
@@ -86,6 +94,13 @@ export default function SetupWizard() {
   };
 
   const updateConfig = (u) => setConfig(prev => ({ ...prev, ...u }));
+
+  const getStepCircleClass = (stepId, currentStep, highestStep) => {
+    if (stepId === currentStep) return "bg-zinc-900 text-white shadow-md";
+    if (stepId < highestStep) return "bg-[#c8e6e3] text-[#14746F] cursor-pointer";
+    if (stepId <= highestStep) return "bg-[#c8e6e3] text-[#14746F] cursor-pointer";
+    return "bg-zinc-100 text-zinc-400 border border-zinc-200";
+  };
 
   const renderStep = () => {
     const p = { config, updateConfig, saveConfig };
@@ -122,16 +137,12 @@ export default function SetupWizard() {
               {STEPS.map((s, i) => (
                 <div key={s.id} className="flex items-center">
                   <button
-                    onClick={() => s.id <= step && setStep(s.id)}
+                    onClick={() => s.id <= maxStep && setStep(s.id)}
                     data-testid={`wizard-step-${s.id}`}
                     className="flex flex-col items-center group"
                   >
                     <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-body font-medium transition-all duration-200 ${
-                      s.id === step
-                        ? "bg-zinc-900 text-white shadow-md"
-                        : s.id < step
-                        ? "bg-[#c8e6e3] text-[#14746F]"
-                        : "bg-zinc-100 text-zinc-400 border border-zinc-200"
+                      getStepCircleClass(s.id, step, maxStep)
                     }`}>
                       {s.id < step ? <Check size={12} weight="bold" /> : s.id}
                     </div>

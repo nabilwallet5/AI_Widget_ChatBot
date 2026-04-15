@@ -18,16 +18,17 @@ function AppProvider({ children }) {
 
   const checkActivation = useCallback(async () => {
     try {
-      const { data } = await axios.get(`${API}/activation-status`);
-      setActivated(data.activated);
-      if (data.activated) {
-        const { data: setup } = await axios.get(`${API}/setup/load`);
-        setSetupCompleted(setup.setup_completed || false);
+      const activationResp = await axios.get(`${API}/activation-status`);
+      setActivated(activationResp.data.activated);
+      if (activationResp.data.activated) {
+        const setupResp = await axios.get(`${API}/setup/load`);
+        setSetupCompleted(setupResp.data.setup_completed || false);
       }
-    } catch {
+    } catch (error) {
+      console.error("Activation check failed:", error);
       setActivated(false);
     }
-  }, []);
+  }, []); // API is a module-level constant, safe to omit
 
   useEffect(() => { checkActivation(); }, [checkActivation]);
 
@@ -36,6 +37,12 @@ function AppProvider({ children }) {
       {children}
     </AppContext.Provider>
   );
+}
+
+function CatchAllRedirect({ activated, setupCompleted }) {
+  if (!activated) return <Navigate to="/activate" replace />;
+  if (setupCompleted) return <Navigate to="/control-center" replace />;
+  return <Navigate to="/setup" replace />;
 }
 
 function AppRoutes() {
@@ -52,7 +59,7 @@ function AppRoutes() {
       <Route path="/activate" element={activated ? <Navigate to="/setup" replace /> : <ActivationPage />} />
       <Route path="/setup" element={!activated ? <Navigate to="/activate" replace /> : <SetupWizard />} />
       <Route path="/control-center" element={!activated ? <Navigate to="/activate" replace /> : <ControlCenter />} />
-      <Route path="*" element={<Navigate to={activated ? (setupCompleted ? "/control-center" : "/setup") : "/activate"} replace />} />
+      <Route path="*" element={<CatchAllRedirect activated={activated} setupCompleted={setupCompleted} />} />
     </Routes>
   );
 }
