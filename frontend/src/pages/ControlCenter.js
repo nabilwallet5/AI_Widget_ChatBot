@@ -6,13 +6,15 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import {
-  CheckCircle, SignOut, Gear, Plugs, ChatCircleDots, Code, Lock,
+  CheckCircle, SignOut, Gear, Plugs, ChatCircleDots, Code, Lock, ChartBar,
+  DownloadSimple, Globe, Database, PlugsConnected,
 } from "@phosphor-icons/react";
 import { motion } from "framer-motion";
 import axios from "axios";
 import { HealthMonitor } from "../components/control-center/HealthMonitor";
 import { ConversationList, ChatPanel } from "../components/control-center/ChatComponents";
 import { FileManager } from "../components/control-center/FileManager";
+import { AnalyticsDashboard } from "../components/control-center/AnalyticsDashboard";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -173,6 +175,35 @@ export default function ControlCenter() {
     setMessages([]);
   };
 
+  const [dbTestResult, setDbTestResult] = useState(null);
+  const [dbTesting, setDbTesting] = useState(false);
+
+  const testDbConnection = async () => {
+    if (!config) return;
+    setDbTesting(true);
+    setDbTestResult(null);
+    try {
+      const { data } = await axios.post(`${API}/test-db-connection`, {
+        db_host: config.db_host, db_port: config.db_port, db_name: config.db_name,
+        db_user: config.db_user, db_password: config.db_password, search_table: config.search_table
+      });
+      setDbTestResult({ success: true, ...data });
+    } catch (err) {
+      setDbTestResult({ success: false, error: err.response?.data?.detail || "Connection failed" });
+    } finally {
+      setDbTesting(false);
+    }
+  };
+
+  const downloadWpPlugin = () => {
+    window.open(`${API}/wordpress-plugin`, "_blank");
+  };
+
+  const openWidgetPreview = () => {
+    const key = config?.widget_key || "";
+    window.open(`/widget-preview?key=${key}`, "_blank");
+  };
+
   if (!config) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f5f3ee]">
@@ -211,6 +242,7 @@ export default function ControlCenter() {
     { key: "connectors", icon: Plugs, label: "CONNECTORS" },
     { key: "widget", icon: ChatCircleDots, label: "WIDGET" },
     { key: "embed", icon: Code, label: "EMBED" },
+    { key: "analytics", icon: ChartBar, label: "ANALYTICS" },
   ];
 
   return (
@@ -286,7 +318,7 @@ export default function ControlCenter() {
               <h2 className="font-heading text-2xl tracking-tight text-zinc-900 mb-4">Connectors</h2>
               <div className="bg-white border border-zinc-200 rounded-lg p-4">
                 <h3 className="font-heading text-sm text-zinc-900 mb-2">Website URL</h3>
-                <Input value={config.website_url} onChange={e => saveConfig({ website_url: e.target.value })} className="h-9 rounded-lg border-zinc-200 font-mono text-sm" />
+                <Input value={config.website_url} onChange={e => saveConfig({ website_url: e.target.value })} className="h-9 rounded-lg border-zinc-200 font-mono text-sm" placeholder="https://example.com" />
               </div>
               <div className="bg-white border border-zinc-200 rounded-lg p-4">
                 <h3 className="font-heading text-sm text-zinc-900 mb-2">FAQ ({(config.faqs || []).length} entries)</h3>
@@ -295,6 +327,29 @@ export default function ControlCenter() {
                     <b>Q:</b> {faq.question} <br/><span className="text-zinc-500">A: {faq.answer}</span>
                   </div>
                 ))}
+              </div>
+              {/* Database connection test */}
+              <div className="bg-white border border-zinc-200 rounded-lg p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <Database size={16} className="text-zinc-500" />
+                    <h3 className="font-heading text-sm text-zinc-900">Target Database</h3>
+                  </div>
+                  <Button onClick={testDbConnection} disabled={dbTesting || !config.db_host}
+                    variant="outline" className="border-zinc-200 h-7 text-[10px] rounded-lg" data-testid="test-db-btn">
+                    <PlugsConnected size={10} className="mr-1" /> {dbTesting ? "Testing..." : "Test Connection"}
+                  </Button>
+                </div>
+                <p className="text-xs text-zinc-500 font-body mb-2">
+                  {config.db_host ? `${config.db_user || ""}@${config.db_host}:${config.db_port || "3306"}/${config.db_name || ""}` : "Not configured"}
+                </p>
+                {dbTestResult && (
+                  <div className={`text-xs font-body px-3 py-2 rounded-lg ${dbTestResult.success ? "bg-green-50 text-green-700 border border-green-200" : "bg-red-50 text-red-600 border border-red-200"}`}>
+                    {dbTestResult.success
+                      ? `Connected to ${dbTestResult.database}. ${dbTestResult.tables?.length || 0} table(s) found.`
+                      : dbTestResult.error}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -332,7 +387,7 @@ export default function ControlCenter() {
                 <p className="text-xs text-zinc-400 font-body mb-1">Widget Key</p>
                 <code className="bg-zinc-950 text-zinc-300 px-3 py-1.5 rounded-lg text-sm font-mono">{config.widget_key}</code>
               </div>
-              <pre className="bg-zinc-950 text-zinc-300 p-4 rounded-xl text-xs font-mono overflow-x-auto leading-relaxed">
+              <pre className="bg-zinc-950 text-zinc-300 p-4 rounded-xl text-xs font-mono overflow-x-auto leading-relaxed mb-6">
 {`<script>
 (function(){
   var w=document.createElement('script');
@@ -343,8 +398,23 @@ export default function ControlCenter() {
 })();
 </script>`}
               </pre>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Button onClick={openWidgetPreview} variant="outline"
+                  className="border-zinc-200 text-zinc-700 h-10 rounded-lg text-sm" data-testid="preview-btn">
+                  <Globe size={14} className="mr-1.5" /> Live Preview
+                </Button>
+                <Button onClick={downloadWpPlugin} variant="outline"
+                  className="border-zinc-200 text-zinc-700 h-10 rounded-lg text-sm" data-testid="wp-download-btn">
+                  <DownloadSimple size={14} className="mr-1.5" /> WordPress Plugin (.zip)
+                </Button>
+                <Button variant="outline" className="border-zinc-200 text-zinc-700 h-10 rounded-lg text-sm opacity-50" disabled>
+                  <Code size={14} className="mr-1.5" /> GTM Snippet
+                </Button>
+              </div>
             </div>
           )}
+
+          {tab === "analytics" && <AnalyticsDashboard />}
         </motion.div>
       </div>
     </div>

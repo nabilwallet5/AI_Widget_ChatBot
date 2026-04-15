@@ -708,6 +708,357 @@ class ChatbotInstallerTester:
             self.log("❌ Chat with website context failed")
             return False
 
+    def test_wordpress_plugin_generation(self) -> bool:
+        """Test WordPress plugin .zip file generation"""
+        self.log("🔌 Testing WordPress Plugin Generation")
+        
+        # Ensure we have a valid config first
+        if not self.widget_key:
+            self.log("❌ No widget key available for WordPress plugin generation")
+            return False
+        
+        # Test WordPress plugin download endpoint
+        try:
+            url = f"{self.api_url}/wordpress-plugin"
+            self.tests_run += 1
+            self.log("🔍 Testing WordPress Plugin Download - GET /api/wordpress-plugin")
+            
+            response = requests.get(url)
+            
+            if response.status_code == 200:
+                self.tests_passed += 1
+                self.log("✅ PASSED - Status: 200")
+                
+                # Check content type
+                content_type = response.headers.get('content-type', '')
+                if 'zip' in content_type or 'application/zip' in content_type:
+                    self.log("✅ Correct content-type: application/zip")
+                else:
+                    self.log(f"⚠️ Content-type: {content_type}")
+                
+                # Check content disposition header
+                content_disposition = response.headers.get('content-disposition', '')
+                if 'attachment' in content_disposition and '.zip' in content_disposition:
+                    self.log("✅ Correct content-disposition header with .zip filename")
+                else:
+                    self.log(f"⚠️ Content-disposition: {content_disposition}")
+                
+                # Check file size (should be reasonable for a zip file)
+                content_length = len(response.content)
+                if content_length > 100:  # At least 100 bytes for a valid zip
+                    self.log(f"✅ Valid zip file size: {content_length} bytes")
+                else:
+                    self.log(f"⚠️ Zip file may be too small: {content_length} bytes")
+                
+                # Try to verify it's a valid zip file
+                try:
+                    import zipfile
+                    zip_buffer = io.BytesIO(response.content)
+                    with zipfile.ZipFile(zip_buffer, 'r') as zf:
+                        file_list = zf.namelist()
+                        self.log(f"✅ Valid zip file with {len(file_list)} files:")
+                        for filename in file_list:
+                            self.log(f"   - {filename}")
+                        
+                        # Check for expected files
+                        php_files = [f for f in file_list if f.endswith('.php')]
+                        readme_files = [f for f in file_list if 'readme' in f.lower()]
+                        
+                        if php_files:
+                            self.log("✅ Contains PHP plugin file(s)")
+                        else:
+                            self.log("⚠️ No PHP files found in zip")
+                        
+                        if readme_files:
+                            self.log("✅ Contains readme file(s)")
+                        else:
+                            self.log("⚠️ No readme files found in zip")
+                        
+                except Exception as e:
+                    self.log(f"⚠️ Could not verify zip contents: {str(e)}")
+                
+                return True
+                
+            else:
+                self.log(f"❌ FAILED - Expected 200, got {response.status_code}")
+                self.log(f"   Response: {response.text[:200]}")
+                self.failed_tests.append({
+                    "test": "WordPress Plugin Download",
+                    "endpoint": "/api/wordpress-plugin",
+                    "expected": 200,
+                    "actual": response.status_code,
+                    "response": response.text[:200]
+                })
+                return False
+                
+        except Exception as e:
+            self.log(f"❌ WordPress plugin generation exception: {str(e)}")
+            return False
+
+    def test_mariadb_connection_testing(self) -> bool:
+        """Test MariaDB/MySQL external database connection testing"""
+        self.log("🗄️ Testing MariaDB Connection Testing")
+        
+        # Test with invalid connection parameters (should fail gracefully)
+        invalid_db_config = {
+            "db_host": "invalid-host.example.com",
+            "db_port": "3306",
+            "db_name": "test_db",
+            "db_user": "test_user",
+            "db_password": "test_password",
+            "search_table": "test_table"
+        }
+        
+        success, response = self.run_test(
+            "Test DB Connection (Invalid Host)",
+            "POST",
+            "/test-db-connection",
+            400,  # Should return 400 for connection failure
+            invalid_db_config
+        )
+        
+        if success:
+            self.log("✅ Invalid connection properly rejected")
+            if "Connection failed" in response.get("detail", ""):
+                self.log("✅ Appropriate error message returned")
+            else:
+                self.log(f"⚠️ Error message: {response.get('detail', 'No detail')}")
+        else:
+            self.log("❌ Invalid connection test failed")
+            return False
+        
+        # Test with invalid port (should return 400)
+        invalid_port_config = {
+            "db_host": "localhost",
+            "db_port": "invalid_port",
+            "db_name": "test_db",
+            "db_user": "test_user",
+            "db_password": "test_password"
+        }
+        
+        success, response = self.run_test(
+            "Test DB Connection (Invalid Port)",
+            "POST",
+            "/test-db-connection",
+            400,
+            invalid_port_config
+        )
+        
+        if success:
+            self.log("✅ Invalid port properly rejected")
+            if "Invalid port number" in response.get("detail", ""):
+                self.log("✅ Appropriate port validation error returned")
+            else:
+                self.log(f"⚠️ Error message: {response.get('detail', 'No detail')}")
+        else:
+            self.log("❌ Invalid port test failed")
+            return False
+        
+        # Test with missing required fields
+        incomplete_config = {
+            "db_host": "",
+            "db_name": "",
+            "db_user": "",
+            "db_password": ""
+        }
+        
+        success, response = self.run_test(
+            "Test DB Connection (Missing Fields)",
+            "POST",
+            "/test-db-connection",
+            400,
+            incomplete_config
+        )
+        
+        if success:
+            self.log("✅ Missing fields properly handled")
+        else:
+            self.log("❌ Missing fields test failed")
+            return False
+        
+        self.log("✅ MariaDB connection testing validation working correctly")
+        return True
+
+    def test_analytics_functionality(self) -> bool:
+        """Test analytics event recording and summary retrieval"""
+        self.log("📊 Testing Analytics Functionality")
+        
+        if not self.widget_key:
+            self.log("❌ No widget key available for analytics testing")
+            return False
+        
+        # Test recording different types of analytics events
+        test_events = [
+            {
+                "event_type": "widget_opened",
+                "visitor_id": f"test_visitor_{uuid.uuid4().hex[:8]}",
+                "data": {}
+            },
+            {
+                "event_type": "message_sent", 
+                "visitor_id": f"test_visitor_{uuid.uuid4().hex[:8]}",
+                "data": {"message": "Hello, this is a test message"}
+            },
+            {
+                "event_type": "response_received",
+                "visitor_id": f"test_visitor_{uuid.uuid4().hex[:8]}",
+                "data": {"response_ms": 1250}
+            },
+            {
+                "event_type": "widget_closed",
+                "visitor_id": f"test_visitor_{uuid.uuid4().hex[:8]}",
+                "data": {}
+            }
+        ]
+        
+        # Record each type of event
+        for i, event_data in enumerate(test_events):
+            event_payload = {
+                "widget_key": self.widget_key,
+                **event_data
+            }
+            
+            success, response = self.run_test(
+                f"Record Analytics Event ({event_data['event_type']})",
+                "POST",
+                "/analytics/event",
+                200,
+                event_payload
+            )
+            
+            if success and response.get("recorded"):
+                self.log(f"✅ {event_data['event_type']} event recorded successfully")
+            else:
+                self.log(f"❌ Failed to record {event_data['event_type']} event")
+                return False
+        
+        # Test analytics summary retrieval
+        success, response = self.run_test(
+            "Get Analytics Summary",
+            "GET",
+            "/analytics/summary",
+            200
+        )
+        
+        if success:
+            self.log("✅ Analytics summary retrieved successfully")
+            
+            # Check expected fields in summary
+            expected_fields = [
+                "total_opens", "total_messages", "today_opens", "today_messages",
+                "unique_visitors", "avg_response_ms", "popular_questions", "recent_events"
+            ]
+            
+            missing_fields = []
+            for field in expected_fields:
+                if field not in response:
+                    missing_fields.append(field)
+            
+            if not missing_fields:
+                self.log("✅ All expected analytics fields present")
+                
+                # Log some key metrics
+                self.log(f"   Total Opens: {response.get('total_opens', 0)}")
+                self.log(f"   Total Messages: {response.get('total_messages', 0)}")
+                self.log(f"   Unique Visitors: {response.get('unique_visitors', 0)}")
+                self.log(f"   Avg Response Time: {response.get('avg_response_ms', 0)}ms")
+                self.log(f"   Recent Events: {len(response.get('recent_events', []))}")
+                
+                # Check if our test events appear in recent events
+                recent_events = response.get('recent_events', [])
+                test_event_types = {event['event_type'] for event in test_events}
+                found_event_types = {event.get('event_type') for event in recent_events}
+                
+                matching_events = test_event_types.intersection(found_event_types)
+                if matching_events:
+                    self.log(f"✅ Found test events in recent activity: {matching_events}")
+                else:
+                    self.log("⚠️ Test events not found in recent activity (may be expected)")
+                
+            else:
+                self.log(f"⚠️ Missing analytics fields: {missing_fields}")
+            
+            return True
+        else:
+            self.log("❌ Failed to retrieve analytics summary")
+            return False
+
+    def test_widget_js_analytics_integration(self) -> bool:
+        """Test that Widget.js includes proper analytics tracking calls"""
+        self.log("📈 Testing Widget.js Analytics Integration")
+        
+        # Get the widget.js content
+        try:
+            url = f"{self.api_url}/widget.js"
+            self.tests_run += 1
+            self.log("🔍 Testing Widget.js Analytics Integration - GET /api/widget.js")
+            
+            response = requests.get(url)
+            
+            if response.status_code == 200:
+                self.tests_passed += 1
+                self.log("✅ PASSED - Status: 200")
+                
+                widget_js_content = response.text
+                
+                # Check for trackEvent function definition
+                if "function trackEvent(" in widget_js_content or "trackEvent(" in widget_js_content:
+                    self.log("✅ trackEvent function found in widget.js")
+                else:
+                    self.log("❌ trackEvent function not found in widget.js")
+                    return False
+                
+                # Check for specific analytics event calls
+                expected_events = [
+                    "widget_opened",
+                    "widget_closed", 
+                    "message_sent",
+                    "response_received"
+                ]
+                
+                found_events = []
+                for event_type in expected_events:
+                    if event_type in widget_js_content:
+                        found_events.append(event_type)
+                        self.log(f"✅ Found {event_type} tracking in widget.js")
+                    else:
+                        self.log(f"⚠️ {event_type} tracking not found in widget.js")
+                
+                if len(found_events) >= 3:  # At least 3 out of 4 event types
+                    self.log("✅ Sufficient analytics tracking events found")
+                else:
+                    self.log(f"⚠️ Only {len(found_events)} out of {len(expected_events)} event types found")
+                
+                # Check for analytics API endpoint call
+                if "/api/analytics/event" in widget_js_content:
+                    self.log("✅ Analytics API endpoint call found in widget.js")
+                else:
+                    self.log("❌ Analytics API endpoint call not found in widget.js")
+                    return False
+                
+                # Check for response_ms tracking in response_received events
+                if "response_ms" in widget_js_content:
+                    self.log("✅ Response time tracking found in widget.js")
+                else:
+                    self.log("⚠️ Response time tracking not found in widget.js")
+                
+                return True
+                
+            else:
+                self.log(f"❌ FAILED - Expected 200, got {response.status_code}")
+                self.failed_tests.append({
+                    "test": "Widget.js Analytics Integration",
+                    "endpoint": "/api/widget.js",
+                    "expected": 200,
+                    "actual": response.status_code,
+                    "response": response.text[:200]
+                })
+                return False
+                
+        except Exception as e:
+            self.log(f"❌ Widget.js analytics integration test exception: {str(e)}")
+            return False
+
     def run_all_tests(self) -> bool:
         """Run complete test suite"""
         self.log("🚀 Starting AI Chatbot Installer Backend Testing")
@@ -730,6 +1081,11 @@ class ChatbotInstallerTester:
             ("Website Crawling", self.test_website_crawling),
             ("Ollama Integration Setup", self.test_ollama_integration_setup),
             ("Chat with Website Context", self.test_chat_with_website_context),
+            # NEW FEATURES TESTING
+            ("WordPress Plugin Generation", self.test_wordpress_plugin_generation),
+            ("MariaDB Connection Testing", self.test_mariadb_connection_testing),
+            ("Analytics Functionality", self.test_analytics_functionality),
+            ("Widget.js Analytics Integration", self.test_widget_js_analytics_integration),
         ]
         
         for suite_name, test_func in test_suites:

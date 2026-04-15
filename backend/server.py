@@ -270,7 +270,7 @@ async def generate_ai_response(config, user_message, history):
         try:
             endpoint = config.get("custom_api_endpoint", "")
             model = config.get("ai_model", "phi3.5")
-            system_msg = await _build_system_message(config)
+            system_msg = await _build_system_message(config, user_message)
             return await _call_ollama(endpoint, model, system_msg, history, user_message)
         except Exception as e:
             logger.error(f"Ollama error: {e}")
@@ -284,7 +284,7 @@ async def generate_ai_response(config, user_message, history):
         api_key = config.get("custom_api_key") or EMERGENT_KEY
         session_id = f"installer-{datetime.now(timezone.utc).strftime('%Y%m%d%H')}"
 
-        system_msg = await _build_system_message(config)
+        system_msg = await _build_system_message(config, user_message)
         chat = LlmChat(api_key=api_key, session_id=session_id, system_message=system_msg)
 
         model = config.get("ai_model", "gpt-4o-mini")
@@ -346,8 +346,8 @@ def _match_faq(faqs: list, user_message: str) -> str | None:
     return None
 
 
-async def _build_system_message(config: dict) -> str:
-    """Build system message from bot config, FAQs, crawled website, and uploaded docs."""
+async def _build_system_message(config: dict, user_message: str = "") -> str:
+    """Build system message from bot config, FAQs, crawled website, DB data, and uploaded docs."""
     parts = [f"You are {config.get('bot_name', 'Support Assistant')}."]
     if config.get("welcome_message"):
         parts.append(config["welcome_message"])
@@ -363,6 +363,12 @@ async def _build_system_message(config: dict) -> str:
         crawled = await _crawl_website(website_url)
         if crawled:
             parts.append(f"Website content from {website_url}:\n{crawled[:8000]}")
+
+    # Query target database if configured
+    if config.get("db_host") and config.get("db_name") and config.get("search_table"):
+        db_data = await _query_target_database(config, user_message)
+        if db_data:
+            parts.append(f"Database records from {config.get('search_table', 'table')}:\n{db_data[:5000]}")
 
     # Add uploaded file knowledge
     files = await db.uploaded_files.find(
@@ -562,7 +568,259 @@ async def export_conversation(req: ReportRequest):
         return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=chat_{req.conversation_id}.csv"})
     return Response(content=json.dumps(msgs, indent=2), media_type="application/json", headers={"Content-Disposition": f"attachment; filename=chat_{req.conversation_id}.json"})
 
-# ==================== STARTUP ====================
+# ==================== WORDPRESS PLUGIN ZIP ====================
+@api_router.get("/wordpress-plugin")
+async def generate_wordpress_plugin():
+    """Generate a WordPress plugin .zip that loads the chatbot widget."""
+    config = await db.setup_config.find_one({"type": "bot_config"}, {"_id": 0})
+    if not config:
+        raise HTTPException(status_code=400, detail="Bot not configured. Complete setup first.")
+
+    widget_key = config.get("widget_key", "")
+    runtime_url = config.get("runtime_url", "")
+    bot_name = config.get("bot_name", "Chatbot Widget")
+    safe_name = "".join(c if c.isalnum() else "_" for c in bot_name.lower()).strip("_") or "chatbot_widget"
+
+    php_content = f'''<?php
+/**
+ * Plugin Name: {bot_name}
+ * Description: AI Chatbot Widget powered by Chatbot Installer Utility
+ * Version: 1.0.0
+ * Author: Chatbot Widget Installer
+ */
+
+if (!defined('ABSPATH')) exit;
+
+function {safe_name}_enqueue_widget() {{
+    $widget_key = '{widget_key}';
+    $runtime_url = '{runtime_url}';
+    if (empty($widget_key)) return;
+
+    wp_enqueue_script(
+        '{safe_name}-widget',
+        $runtime_url . '/api/widget.js',
+        array(),
+        '1.0.0',
+        true
+    );
+    wp_script_add_data('{safe_name}-widget', 'data-widget-key', $widget_key);
+}}
+add_action('wp_enqueue_scripts', '{safe_name}_enqueue_widget');
+
+function {safe_name}_add_widget_attr($tag, $handle) {{
+    if ('{safe_name}-widget' !== $handle) return $tag;
+    return str_replace(' src', ' data-widget-key="{widget_key}" src', $tag);
+}}
+add_filter('script_loader_tag', '{safe_name}_add_widget_attr', 10, 2);
+?>'''
+
+    readme_content = f'''=== {bot_name} ===
+Contributors: chatbot-installer
+Tags: chatbot, ai, widget, support
+Requires at least: 5.0
+Tested up to: 6.5
+Stable tag: 1.0.0
+License: MIT
+
+== Description ==
+This plugin adds the {bot_name} AI chatbot widget to your WordPress site.
+
+== Installation ==
+1. Upload the plugin folder to /wp-content/plugins/
+2. Activate the plugin through the Plugins menu
+3. The chatbot widget will appear on all pages
+
+== Configuration ==
+Widget Key: {widget_key}
+Runtime URL: {runtime_url}
+'''
+
+    import zipfile
+    zip_buffer = _io.BytesIO()
+    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"{safe_name}/{safe_name}.php", php_content)
+        zf.writestr(f"{safe_name}/readme.txt", readme_content)
+    zip_buffer.seek(0)
+
+    return Response(
+        content=zip_buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename={safe_name}.zip"}
+    )
+
+
+# ==================== MARIADB EXTERNAL CONNECTOR ====================
+async def _query_target_database(config: dict, search_term: str = "") -> str:
+    """Query the target app's MariaDB/MySQL database for live data."""
+    host = config.get("db_host", "")
+    port_str = config.get("db_port", "3306")
+    db_name_ext = config.get("db_name", "")
+    user = config.get("db_user", "")
+    password = config.get("db_password", "")
+    table = config.get("search_table", "")
+    column = config.get("search_column", "")
+
+    if not all([host, db_name_ext, user, table]):
+        return ""
+
+    try:
+        port = int(port_str) if port_str else 3306
+    except ValueError:
+        port = 3306
+
+    try:
+        import aiomysql
+        conn = await aiomysql.connect(
+            host=host, port=port, user=user, password=password,
+            db=db_name_ext, connect_timeout=5
+        )
+        async with conn.cursor(aiomysql.DictCursor) as cur:
+            if search_term and column:
+                await cur.execute(
+                    f"SELECT * FROM `{table}` WHERE `{column}` LIKE %s LIMIT 20",
+                    (f"%{search_term}%",)
+                )
+            else:
+                await cur.execute(f"SELECT * FROM `{table}` LIMIT 50")
+            rows = await cur.fetchall()
+        conn.close()
+
+        if not rows:
+            return ""
+        # Convert rows to readable text
+        lines = []
+        for row in rows:
+            parts = [f"{k}: {v}" for k, v in row.items() if v is not None]
+            lines.append(" | ".join(parts))
+        return "\n".join(lines)[:10000]
+    except Exception as e:
+        logger.error(f"MariaDB query error: {e}")
+        return ""
+
+
+class DBTestRequest(BaseModel):
+    db_host: str
+    db_port: str = "3306"
+    db_name: str
+    db_user: str
+    db_password: str
+    search_table: str = ""
+
+@api_router.post("/test-db-connection")
+async def test_db_connection(req: DBTestRequest):
+    """Test connection to target app's MariaDB/MySQL database."""
+    try:
+        port = int(req.db_port) if req.db_port else 3306
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid port number")
+
+    try:
+        import aiomysql
+        conn = await aiomysql.connect(
+            host=req.db_host, port=port, user=req.db_user,
+            password=req.db_password, db=req.db_name, connect_timeout=5
+        )
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT 1")
+            tables_list = []
+            if req.search_table:
+                await cur.execute(f"SELECT COUNT(*) FROM `{req.search_table}`")
+                count = (await cur.fetchone())[0]
+                tables_list.append({"table": req.search_table, "row_count": count})
+            else:
+                await cur.execute("SHOW TABLES")
+                tables = await cur.fetchall()
+                for t in tables[:20]:
+                    tables_list.append({"table": t[0]})
+        conn.close()
+        return {"status": "connected", "database": req.db_name, "tables": tables_list}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Connection failed: {str(e)}")
+
+
+# ==================== ANALYTICS ====================
+class AnalyticsEvent(BaseModel):
+    widget_key: str
+    event_type: str  # widget_opened, widget_closed, message_sent, response_received
+    visitor_id: str = ""
+    data: dict = {}
+
+@api_router.post("/analytics/event")
+async def record_analytics_event(event: AnalyticsEvent):
+    """Record a widget analytics event."""
+    doc = {
+        "id": str(uuid.uuid4()),
+        "widget_key": event.widget_key,
+        "event_type": event.event_type,
+        "visitor_id": event.visitor_id,
+        "data": event.data,
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+    await db.analytics_events.insert_one(doc)
+    return {"recorded": True}
+
+@api_router.get("/analytics/summary")
+async def get_analytics_summary():
+    """Get analytics summary for the dashboard."""
+    config = await db.setup_config.find_one({"type": "bot_config"}, {"_id": 0})
+    widget_key = config.get("widget_key", "") if config else ""
+
+    now = datetime.now(timezone.utc)
+    today_str = now.strftime("%Y-%m-%d")
+
+    # Totals
+    total_opens = await db.analytics_events.count_documents({"widget_key": widget_key, "event_type": "widget_opened"})
+    total_messages = await db.analytics_events.count_documents({"widget_key": widget_key, "event_type": "message_sent"})
+
+    # Today's events
+    today_opens = await db.analytics_events.count_documents({
+        "widget_key": widget_key, "event_type": "widget_opened",
+        "timestamp": {"$gte": today_str}
+    })
+    today_messages = await db.analytics_events.count_documents({
+        "widget_key": widget_key, "event_type": "message_sent",
+        "timestamp": {"$gte": today_str}
+    })
+
+    # Unique visitors
+    visitors_pipeline = [
+        {"$match": {"widget_key": widget_key, "visitor_id": {"$ne": ""}}},
+        {"$group": {"_id": "$visitor_id"}},
+        {"$count": "total"}
+    ]
+    visitors_result = await db.analytics_events.aggregate(visitors_pipeline).to_list(1)
+    unique_visitors = visitors_result[0]["total"] if visitors_result else 0
+
+    # Popular questions (last 100 messages)
+    recent_msgs = await db.analytics_events.find(
+        {"widget_key": widget_key, "event_type": "message_sent"},
+        {"_id": 0, "data.message": 1}
+    ).sort("timestamp", -1).to_list(100)
+    questions = [m.get("data", {}).get("message", "") for m in recent_msgs if m.get("data", {}).get("message")]
+
+    # Avg response time
+    resp_events = await db.analytics_events.find(
+        {"widget_key": widget_key, "event_type": "response_received", "data.response_ms": {"$exists": True}},
+        {"_id": 0, "data.response_ms": 1}
+    ).sort("timestamp", -1).to_list(100)
+    response_times = [e.get("data", {}).get("response_ms", 0) for e in resp_events if e.get("data", {}).get("response_ms")]
+    avg_response_ms = int(sum(response_times) / len(response_times)) if response_times else 0
+
+    # Recent events timeline (last 20)
+    recent = await db.analytics_events.find(
+        {"widget_key": widget_key}, {"_id": 0}
+    ).sort("timestamp", -1).to_list(20)
+
+    return {
+        "total_opens": total_opens,
+        "total_messages": total_messages,
+        "today_opens": today_opens,
+        "today_messages": today_messages,
+        "unique_visitors": unique_visitors,
+        "avg_response_ms": avg_response_ms,
+        "popular_questions": questions[:10],
+        "recent_events": recent
+    }
 @app.on_event("startup")
 async def startup():
     try:
@@ -594,6 +852,16 @@ WIDGET_JS_TEMPLATE = r"""
 
   var cfg = null, convId = null, visitorId = 'v-' + Math.random().toString(36).substr(2,9);
   var isOpen = false, container, launcher, chatWindow;
+
+  function trackEvent(type, data) {
+    try {
+      fetch(API_BASE + '/api/analytics/event', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ widget_key: WIDGET_KEY, event_type: type, visitor_id: visitorId, data: data || {} })
+      }).catch(function(){});
+    } catch(e){}
+  }
 
   function loadConfig() {
     return fetch(API_BASE + '/api/widget/config/' + WIDGET_KEY)
@@ -701,6 +969,7 @@ WIDGET_JS_TEMPLATE = r"""
   function toggleChat() {
     isOpen = !isOpen;
     chatWindow.classList.toggle('open', isOpen);
+    trackEvent(isOpen ? 'widget_opened' : 'widget_closed', {});
     var teaser = document.getElementById('cw-teaser');
     if (teaser && cfg.teaser_hide_when_open) teaser.style.display = isOpen ? 'none' : 'block';
   }
@@ -726,6 +995,8 @@ WIDGET_JS_TEMPLATE = r"""
     document.getElementById('cw-send').disabled = true;
 
     addMessage('user', text);
+    trackEvent('message_sent', { message: text });
+    var sendStart = Date.now();
     var typing = document.createElement('div');
     typing.className = 'cw-msg';
     typing.innerHTML = '<div class="cw-msg-typing">Typing...</div>';
@@ -741,6 +1012,7 @@ WIDGET_JS_TEMPLATE = r"""
       typing.remove();
       convId = d.conversation_id;
       addMessage('bot', d.ai_message.content);
+      trackEvent('response_received', { response_ms: Date.now() - sendStart });
     })
     .catch(function(e){
       typing.remove();

@@ -5,6 +5,7 @@ import axios from "axios";
 import ActivationPage from "./pages/ActivationPage";
 import SetupWizard from "./pages/SetupWizard";
 import ControlCenter from "./pages/ControlCenter";
+import WidgetPreview from "./pages/WidgetPreview";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -59,6 +60,7 @@ function AppRoutes() {
       <Route path="/activate" element={activated ? <Navigate to="/setup" replace /> : <ActivationPage />} />
       <Route path="/setup" element={!activated ? <Navigate to="/activate" replace /> : <SetupWizard />} />
       <Route path="/control-center" element={!activated ? <Navigate to="/activate" replace /> : <ControlCenter />} />
+      <Route path="/widget-preview" element={<WidgetPreview />} />
       <Route path="*" element={<CatchAllRedirect activated={activated} setupCompleted={setupCompleted} />} />
     </Routes>
   );
