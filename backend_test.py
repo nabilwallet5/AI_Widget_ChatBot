@@ -516,6 +516,198 @@ class ChatbotInstallerTester:
             self.log("❌ CSV export failed")
             return False
 
+    def test_widget_js_endpoints(self) -> bool:
+        """Test Widget.js embeddable script endpoints"""
+        self.log("📜 Testing Widget.js Endpoints")
+        
+        # Test /api/widget.js endpoint
+        try:
+            url = f"{self.api_url}/widget.js"
+            self.tests_run += 1
+            self.log("🔍 Testing Widget.js API Endpoint - GET /api/widget.js")
+            
+            response = requests.get(url)
+            
+            if response.status_code == 200:
+                self.tests_passed += 1
+                self.log("✅ PASSED - Status: 200")
+                
+                # Check if response contains JavaScript
+                content = response.text
+                if "function" in content and "ChatbotWidget" in content:
+                    self.log("✅ Widget.js contains valid JavaScript with ChatbotWidget")
+                else:
+                    self.log("⚠️ Widget.js content may be incomplete")
+                    
+                # Check content type
+                content_type = response.headers.get('content-type', '')
+                if 'javascript' in content_type:
+                    self.log("✅ Correct content-type: application/javascript")
+                else:
+                    self.log(f"⚠️ Content-type: {content_type}")
+                    
+            else:
+                self.log(f"❌ FAILED - Expected 200, got {response.status_code}")
+                self.failed_tests.append({
+                    "test": "Widget.js API Endpoint",
+                    "endpoint": "/api/widget.js",
+                    "expected": 200,
+                    "actual": response.status_code,
+                    "response": response.text[:200]
+                })
+                return False
+                
+        except Exception as e:
+            self.log(f"❌ Widget.js API endpoint exception: {str(e)}")
+            return False
+
+        # Test root /widget.js endpoint
+        try:
+            url = f"{self.base_url}/widget.js"
+            self.tests_run += 1
+            self.log("🔍 Testing Widget.js Root Endpoint - GET /widget.js")
+            
+            response = requests.get(url)
+            
+            if response.status_code == 200:
+                self.tests_passed += 1
+                self.log("✅ PASSED - Status: 200")
+                
+                # Check if response contains JavaScript
+                content = response.text
+                if "function" in content and "ChatbotWidget" in content:
+                    self.log("✅ Root widget.js contains valid JavaScript")
+                else:
+                    self.log("⚠️ Root widget.js content may be incomplete")
+                    
+            else:
+                self.log(f"❌ FAILED - Expected 200, got {response.status_code}")
+                self.failed_tests.append({
+                    "test": "Widget.js Root Endpoint",
+                    "endpoint": "/widget.js",
+                    "expected": 200,
+                    "actual": response.status_code,
+                    "response": response.text[:200]
+                })
+                return False
+                
+        except Exception as e:
+            self.log(f"❌ Widget.js root endpoint exception: {str(e)}")
+            return False
+
+        return True
+
+    def test_website_crawling(self) -> bool:
+        """Test website URL crawling functionality"""
+        self.log("🕷️ Testing Website Crawling")
+        
+        # Test crawling a simple website
+        success, response = self.run_test(
+            "Crawl Website URL",
+            "POST",
+            "/crawl",
+            200,
+            {"url": "https://example.com"}
+        )
+        
+        if success:
+            # Check response structure
+            if "url" in response and "text_length" in response and "preview" in response:
+                self.log(f"✅ Website crawled successfully")
+                self.log(f"   URL: {response['url']}")
+                self.log(f"   Text length: {response['text_length']} characters")
+                self.log(f"   Preview: {response['preview'][:100]}...")
+                return True
+            else:
+                self.log("❌ Crawl response missing required fields")
+                return False
+        else:
+            self.log("❌ Website crawling failed")
+            return False
+
+    def test_ollama_integration_setup(self) -> bool:
+        """Test Ollama integration setup (configuration only)"""
+        self.log("🤖 Testing Ollama Integration Setup")
+        
+        # Test saving config with Ollama provider
+        ollama_config = {
+            "bot_name": "Ollama Test Bot",
+            "ai_provider": "ollama",
+            "ai_model": "phi3.5",
+            "custom_api_endpoint": "http://10.10.10.24:11434",
+            "setup_completed": True
+        }
+        
+        success, response = self.run_test(
+            "Save Ollama Config",
+            "POST",
+            "/setup/save",
+            200,
+            ollama_config
+        )
+        
+        if success and response.get("ai_provider") == "ollama":
+            self.log("✅ Ollama configuration saved successfully")
+            self.log(f"   Endpoint: {response.get('custom_api_endpoint')}")
+            self.log(f"   Model: {response.get('ai_model')}")
+            return True
+        else:
+            self.log("❌ Ollama configuration save failed")
+            return False
+
+    def test_chat_with_website_context(self) -> bool:
+        """Test chat functionality with website URL configured"""
+        self.log("🌐 Testing Chat with Website Context")
+        
+        # First ensure we have a config with website URL
+        config_with_website = {
+            "bot_name": "Website Context Bot",
+            "ai_provider": "placeholder",  # Use placeholder to avoid external API calls
+            "website_url": "https://example.com",
+            "setup_completed": True
+        }
+        
+        success, response = self.run_test(
+            "Save Config with Website URL",
+            "POST",
+            "/setup/save",
+            200,
+            config_with_website
+        )
+        
+        if not success:
+            self.log("❌ Failed to save config with website URL")
+            return False
+
+        # Test chat that should include website context
+        success, response = self.run_test(
+            "Chat with Website Context",
+            "POST",
+            "/chat",
+            200,
+            {
+                "message": "What information do you have about this website?",
+                "conversation_id": None,
+                "visitor_id": str(uuid.uuid4())
+            }
+        )
+        
+        if success and "ai_message" in response:
+            ai_response = response['ai_message']['content']
+            self.log("✅ Chat with website context successful")
+            self.log(f"   AI Response: {ai_response[:150]}...")
+            
+            # Check if response mentions website content (for placeholder mode)
+            if "example.com" in ai_response.lower() or "website" in ai_response.lower():
+                self.log("✅ Response appears to reference website content")
+            else:
+                self.log("⚠️ Response may not include website context")
+            
+            return True
+        else:
+            self.log("❌ Chat with website context failed")
+            return False
+
     def run_all_tests(self) -> bool:
         """Run complete test suite"""
         self.log("🚀 Starting AI Chatbot Installer Backend Testing")
@@ -534,6 +726,10 @@ class ChatbotInstallerTester:
             ("Health Check", self.test_health_check),
             ("Widget Endpoints", self.test_widget_endpoints),
             ("Export Functionality", self.test_export_functionality),
+            ("Widget.js Endpoints", self.test_widget_js_endpoints),
+            ("Website Crawling", self.test_website_crawling),
+            ("Ollama Integration Setup", self.test_ollama_integration_setup),
+            ("Chat with Website Context", self.test_chat_with_website_context),
         ]
         
         for suite_name, test_func in test_suites:

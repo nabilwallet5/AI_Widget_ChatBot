@@ -2,18 +2,19 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, UploadFile, File
+from fastapi.responses import PlainTextResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 import uuid
 import json
-from pathlib import Path
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
 import bcrypt
 import requests
+import httpx
 
 # Storage
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
@@ -264,6 +265,20 @@ async def generate_ai_response(config, user_message, history):
             return faq_answer
         return f"[Placeholder] I'm {config.get('bot_name', 'your assistant')}. This is a simulated reply. Configure an AI provider in Runtime settings for real responses."
 
+    # Ollama uses its own HTTP path
+    if provider == "ollama":
+        try:
+            endpoint = config.get("custom_api_endpoint", "")
+            model = config.get("ai_model", "phi3.5")
+            system_msg = await _build_system_message(config)
+            return await _call_ollama(endpoint, model, system_msg, history, user_message)
+        except Exception as e:
+            logger.error(f"Ollama error: {e}")
+            if faq_answer:
+                return faq_answer
+            return f"Ollama connection failed ({e}). Check that server is running and endpoint is correct."
+
+    # OpenAI / Anthropic / Gemini via Emergent
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
         api_key = config.get("custom_api_key") or EMERGENT_KEY
@@ -275,7 +290,6 @@ async def generate_ai_response(config, user_message, history):
         model = config.get("ai_model", "gpt-4o-mini")
         _select_model(chat, provider, model)
 
-        # Replay recent history
         for h in history[-6:]:
             if h["role"] == "user" and h["content"] != user_message:
                 await chat.send_message(UserMessage(text=h["content"]))
@@ -333,15 +347,24 @@ def _match_faq(faqs: list, user_message: str) -> str | None:
 
 
 async def _build_system_message(config: dict) -> str:
-    """Build system message from bot config, FAQs, and uploaded docs."""
+    """Build system message from bot config, FAQs, crawled website, and uploaded docs."""
     parts = [f"You are {config.get('bot_name', 'Support Assistant')}."]
-    parts.append(config.get("welcome_message", ""))
+    if config.get("welcome_message"):
+        parts.append(config["welcome_message"])
 
     faqs = config.get("faqs", [])
     if faqs:
         faq_text = "\n".join([f"Q: {f.get('question','')}\nA: {f.get('answer','')}" for f in faqs])
         parts.append(f"Use these FAQs:\n{faq_text}")
 
+    # Crawl website if configured
+    website_url = config.get("website_url", "")
+    if website_url:
+        crawled = await _crawl_website(website_url)
+        if crawled:
+            parts.append(f"Website content from {website_url}:\n{crawled[:8000]}")
+
+    # Add uploaded file knowledge
     files = await db.uploaded_files.find(
         {"is_deleted": False}, {"_id": 0, "text_content": 1, "original_filename": 1}
     ).to_list(20)
@@ -361,6 +384,88 @@ def _select_model(chat, provider: str, model: str):
     }
     if provider in provider_defaults:
         chat.with_model(provider, model or provider_defaults[provider])
+
+
+# ==================== WEBSITE CRAWLING ====================
+async def _crawl_website(url: str) -> str:
+    """Crawl a website URL and extract text content. Returns extracted text."""
+    if not url or not url.startswith("http"):
+        return ""
+    # Check cache first (valid for 1 hour)
+    cached = await db.crawl_cache.find_one({"url": url}, {"_id": 0})
+    if cached:
+        cached_time = datetime.fromisoformat(cached["crawled_at"])
+        age_hours = (datetime.now(timezone.utc) - cached_time).total_seconds() / 3600
+        if age_hours < 1:
+            return cached.get("text_content", "")
+
+    try:
+        from bs4 import BeautifulSoup
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+            resp = await client.get(url, headers={"User-Agent": "ChatbotWidget/1.0"})
+            resp.raise_for_status()
+
+        soup = BeautifulSoup(resp.text, "html.parser")
+        # Remove script/style/nav/footer
+        for tag in soup(["script", "style", "nav", "footer", "header", "noscript", "iframe"]):
+            tag.decompose()
+
+        text = soup.get_text(separator="\n", strip=True)
+        # Clean up excessive whitespace
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        clean_text = "\n".join(lines)[:30000]
+
+        # Cache the result
+        await db.crawl_cache.update_one(
+            {"url": url},
+            {"$set": {"url": url, "text_content": clean_text, "crawled_at": datetime.now(timezone.utc).isoformat()}},
+            upsert=True
+        )
+        logger.info(f"Crawled {url}: {len(clean_text)} chars")
+        return clean_text
+    except Exception as e:
+        logger.error(f"Crawl error for {url}: {e}")
+        return ""
+
+
+class CrawlRequest(BaseModel):
+    url: str
+
+@api_router.post("/crawl")
+async def crawl_url(req: CrawlRequest):
+    """Manually trigger a website crawl and return extracted text."""
+    text = await _crawl_website(req.url)
+    if not text:
+        raise HTTPException(status_code=400, detail="Failed to crawl URL or no content found")
+    return {"url": req.url, "text_length": len(text), "preview": text[:500]}
+
+
+# ==================== OLLAMA INTEGRATION ====================
+async def _call_ollama(endpoint: str, model: str, system_msg: str, messages: list, user_message: str) -> str:
+    """Call Ollama API directly via HTTP."""
+    if not endpoint:
+        raise ValueError("Ollama endpoint not configured")
+
+    ollama_url = endpoint.rstrip("/") + "/api/chat"
+    ollama_messages = []
+
+    if system_msg:
+        ollama_messages.append({"role": "system", "content": system_msg})
+    for m in messages[-6:]:
+        ollama_messages.append({"role": m["role"], "content": m["content"]})
+    ollama_messages.append({"role": "user", "content": user_message})
+
+    payload = {
+        "model": model or "phi3.5",
+        "messages": ollama_messages,
+        "stream": False
+    }
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.post(ollama_url, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+        return data.get("message", {}).get("content", "No response from Ollama")
 
 
 # ==================== FILE UPLOAD ====================
@@ -420,12 +525,16 @@ async def health_check():
     has_faq = has_config and len(config.get("faqs", [])) > 0
     has_url = has_config and bool(config.get("website_url"))
     ai_mode = config.get("ai_provider", "placeholder") if has_config else "placeholder"
+    has_crawl = False
+    if has_url:
+        cached = await db.crawl_cache.find_one({"url": config.get("website_url")}, {"_id": 0})
+        has_crawl = cached is not None and bool(cached.get("text_content"))
 
     return {
         "application_status": {"status": "ok", "message": "Control utility is running."},
         "widget_status": {"status": "ok" if (has_config and config.get("widget_key")) else "warning", "message": "Widget key and iframe runtime are available." if has_config else "Widget not configured."},
         "ai_provider": {"status": "warning" if ai_mode == "placeholder" else "ok", "message": "Placeholder reply mode remains active in this phase." if ai_mode == "placeholder" else "AI provider configured."},
-        "connector_status": {"status": "ok" if (has_faq or has_url) else "ok", "message": "Manual FAQ and connector layer are ready."},
+        "connector_status": {"status": "ok" if (has_faq or has_url) else "warning", "message": ("Manual FAQ and connector layer are ready." + (" Website crawled." if has_crawl else "")) if (has_faq or has_url) else "No connectors configured."},
         "backend_status": {"status": "ok", "message": "FastAPI backend is active under supervisor."},
         "internal_storage": {"status": "ok", "message": "MongoDB internal storage is active."},
         "config_validity": {"status": "ok" if has_config else "warning", "message": "Preferred runtime base URL and allowed domains are set." if has_config else "Setup not completed."}
@@ -471,6 +580,189 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown():
     client.close()
+
+# ==================== WIDGET.JS (EMBEDDABLE) ====================
+WIDGET_JS_TEMPLATE = r"""
+(function(){
+  var WIDGET_KEY = document.currentScript?.getAttribute('data-widget-key') || '';
+  var API_BASE = document.currentScript?.src?.replace(/\/api\/widget\.js.*/, '') || '';
+  if (window.ChatbotWidgetConfig) {
+    WIDGET_KEY = window.ChatbotWidgetConfig.widgetKey || WIDGET_KEY;
+    API_BASE = window.ChatbotWidgetConfig.apiUrl || API_BASE;
+  }
+  if (!WIDGET_KEY) { console.error('ChatbotWidget: No widget key'); return; }
+
+  var cfg = null, convId = null, visitorId = 'v-' + Math.random().toString(36).substr(2,9);
+  var isOpen = false, container, launcher, chatWindow;
+
+  function loadConfig() {
+    return fetch(API_BASE + '/api/widget/config/' + WIDGET_KEY)
+      .then(function(r){ return r.json(); })
+      .then(function(d){ cfg = d; return d; })
+      .catch(function(e){ console.error('ChatbotWidget: Config load failed', e); });
+  }
+
+  function checkAuth() {
+    if (!cfg || !cfg.require_auth) return true;
+    var method = cfg.auth_method || 'localStorage';
+    var key = cfg.auth_key || '';
+    if (!key) return true;
+    if (method === 'localStorage') return !!localStorage.getItem(key);
+    if (method === 'sessionStorage') return !!sessionStorage.getItem(key);
+    if (method === 'cookie') return document.cookie.split(';').some(function(c){ return c.trim().startsWith(key + '='); });
+    if (method === 'selector') return !!document.querySelector(key);
+    return true;
+  }
+
+  function esc(s) { var d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+  function buildWidget() {
+    if (!cfg) return;
+    if (!checkAuth()) return;
+
+    var accent = cfg.accent_color || '#14746F';
+    var radius = (cfg.border_radius || 24) + 'px';
+    var pos = cfg.widget_position || 'bottom-right';
+    var posStyle = pos === 'bottom-left' ? 'left:20px;right:auto;' : 'right:20px;left:auto;';
+
+    // Inject styles
+    var style = document.createElement('style');
+    style.textContent = [
+      '#cw-container{position:fixed;bottom:20px;'+posStyle+'z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}',
+      '#cw-launcher{width:56px;height:56px;border-radius:50%;background:'+accent+';color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.15);transition:transform .2s;float:'+(pos==='bottom-left'?'left':'right')+'}',
+      '#cw-launcher:hover{transform:scale(1.05);}',
+      '#cw-launcher svg{width:24px;height:24px;fill:#fff;}',
+      '#cw-teaser{position:absolute;bottom:64px;'+( pos==='bottom-left'?'left:0':'right:0')+';background:#fff;border:1px solid #e4e4e7;padding:8px 14px;border-radius:20px;box-shadow:0 2px 8px rgba(0,0,0,0.08);font-size:13px;color:#333;white-space:nowrap;transition:opacity .3s;}',
+      '#cw-window{display:none;width:360px;max-height:520px;background:#fff;border-radius:'+radius+';box-shadow:0 8px 30px rgba(0,0,0,0.12);border:1px solid #e4e4e7;overflow:hidden;margin-bottom:10px;flex-direction:column;}',
+      '#cw-window.open{display:flex;}',
+      '#cw-header{padding:14px 16px;color:#fff;display:flex;align-items:center;gap:10px;background:'+accent+';}',
+      '#cw-avatar{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;}',
+      '#cw-messages{flex:1;overflow-y:auto;padding:12px 14px;min-height:200px;max-height:340px;background:#fafafa;}',
+      '.cw-msg{margin-bottom:8px;max-width:82%;clear:both;}',
+      '.cw-msg-user{float:right;background:'+accent+';color:#fff;padding:8px 12px;border-radius:16px 16px 4px 16px;font-size:13px;line-height:1.4;}',
+      '.cw-msg-bot{float:left;background:#fff;border:1px solid #e4e4e7;color:#222;padding:8px 12px;border-radius:16px 16px 16px 4px;font-size:13px;line-height:1.4;}',
+      '.cw-msg-typing{float:left;background:#fff;border:1px solid #e4e4e7;color:#999;padding:8px 12px;border-radius:16px;font-size:13px;font-style:italic;}',
+      '#cw-input-bar{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #e4e4e7;background:#fff;}',
+      '#cw-input{flex:1;border:1px solid #e4e4e7;border-radius:20px;padding:8px 14px;font-size:13px;outline:none;}',
+      '#cw-input:focus{border-color:'+accent+';}',
+      '#cw-send{width:36px;height:36px;border-radius:50%;background:'+accent+';color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;}',
+      '#cw-send:disabled{opacity:0.5;cursor:default;}',
+      '#cw-close{background:none;border:none;color:rgba(255,255,255,0.7);cursor:pointer;margin-left:auto;font-size:18px;padding:0 4px;}'
+    ].join('\n');
+    document.head.appendChild(style);
+
+    container = document.createElement('div');
+    container.id = 'cw-container';
+
+    // Chat window
+    chatWindow = document.createElement('div');
+    chatWindow.id = 'cw-window';
+    chatWindow.innerHTML = '<div id="cw-header">' +
+      '<div id="cw-avatar">' + esc(cfg.icon_text || 'AI') + '</div>' +
+      '<div><div style="font-size:14px;font-weight:600;">' + esc(cfg.bot_name || 'Assistant') + '</div>' +
+      '<div style="font-size:11px;opacity:0.7;">Online</div></div>' +
+      '<button id="cw-close">&times;</button></div>' +
+      '<div id="cw-messages"></div>' +
+      '<div id="cw-input-bar"><input id="cw-input" placeholder="Type a message..." />' +
+      '<button id="cw-send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg></button></div>';
+    container.appendChild(chatWindow);
+
+    // Teaser
+    if (cfg.teaser_enabled && cfg.teaser_text) {
+      var teaser = document.createElement('div');
+      teaser.id = 'cw-teaser';
+      teaser.textContent = cfg.teaser_text;
+      container.appendChild(teaser);
+    }
+
+    // Launcher
+    launcher = document.createElement('button');
+    launcher.id = 'cw-launcher';
+    launcher.innerHTML = '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
+    container.appendChild(launcher);
+
+    document.body.appendChild(container);
+
+    // Add welcome message
+    if (cfg.welcome_message) {
+      addMessage('bot', cfg.welcome_message);
+    }
+
+    // Events
+    launcher.addEventListener('click', toggleChat);
+    chatWindow.querySelector('#cw-close').addEventListener('click', toggleChat);
+    var input = chatWindow.querySelector('#cw-input');
+    var sendBtn = chatWindow.querySelector('#cw-send');
+    input.addEventListener('input', function(){ sendBtn.disabled = !input.value.trim(); });
+    input.addEventListener('keydown', function(e){ if(e.key==='Enter' && input.value.trim()) sendMessage(); });
+    sendBtn.addEventListener('click', sendMessage);
+  }
+
+  function toggleChat() {
+    isOpen = !isOpen;
+    chatWindow.classList.toggle('open', isOpen);
+    var teaser = document.getElementById('cw-teaser');
+    if (teaser && cfg.teaser_hide_when_open) teaser.style.display = isOpen ? 'none' : 'block';
+  }
+
+  function addMessage(role, text) {
+    var msgs = document.getElementById('cw-messages');
+    var div = document.createElement('div');
+    div.className = 'cw-msg';
+    var bubble = document.createElement('div');
+    bubble.className = role === 'user' ? 'cw-msg-user' : 'cw-msg-bot';
+    bubble.textContent = text;
+    div.appendChild(bubble);
+    msgs.appendChild(div);
+    msgs.scrollTop = msgs.scrollHeight;
+    return div;
+  }
+
+  function sendMessage() {
+    var input = document.getElementById('cw-input');
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    document.getElementById('cw-send').disabled = true;
+
+    addMessage('user', text);
+    var typing = document.createElement('div');
+    typing.className = 'cw-msg';
+    typing.innerHTML = '<div class="cw-msg-typing">Typing...</div>';
+    document.getElementById('cw-messages').appendChild(typing);
+
+    fetch(API_BASE + '/api/widget/chat/' + WIDGET_KEY, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ message: text, conversation_id: convId, visitor_id: visitorId })
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      typing.remove();
+      convId = d.conversation_id;
+      addMessage('bot', d.ai_message.content);
+    })
+    .catch(function(e){
+      typing.remove();
+      addMessage('bot', 'Sorry, an error occurred. Please try again.');
+      console.error('ChatbotWidget: Send failed', e);
+    });
+  }
+
+  // Init
+  loadConfig().then(buildWidget);
+})();
+"""
+
+@app.get("/widget.js")
+async def serve_widget_js():
+    """Serve the embeddable widget JavaScript file."""
+    return PlainTextResponse(content=WIDGET_JS_TEMPLATE, media_type="application/javascript")
+
+@api_router.get("/widget.js")
+async def serve_widget_js_api():
+    """Also serve from /api/widget.js for convenience."""
+    return PlainTextResponse(content=WIDGET_JS_TEMPLATE, media_type="application/javascript")
 
 @api_router.get("/")
 async def root():
