@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """
-Comprehensive Backend API Testing for Chatbot Widget System
-Tests all endpoints with proper authentication and error handling
+Backend API Testing for AI Chatbot Installer Utility
+Tests the actual endpoints implemented in server.py
 """
 
 import requests
 import sys
 import json
 import uuid
+import io
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-class ChatbotAPITester:
+class ChatbotInstallerTester:
     def __init__(self, base_url: str = "https://chatbot-install-hub.preview.emergentagent.com"):
         self.base_url = base_url
         self.api_url = f"{base_url}/api"
@@ -23,17 +24,11 @@ class ChatbotAPITester:
         self.tests_passed = 0
         self.failed_tests = []
         
-        # Auth state
-        self.access_token = None
-        self.user_id = None
-        self.bot_id = None
-        
         # Test data
-        self.test_email = f"test_{datetime.now().strftime('%H%M%S')}@test.com"
-        self.test_password = "TestPass123!"
-        self.admin_email = "admin@chatbot.com"
-        self.admin_password = "Admin@123"
         self.product_key = "CHATBOT-PRO-2026"
+        self.admin_password = "admin123"
+        self.conversation_id = None
+        self.widget_key = None
 
     def log(self, message: str, level: str = "INFO"):
         """Log test messages with timestamp"""
@@ -41,16 +36,13 @@ class ChatbotAPITester:
         print(f"[{timestamp}] {level}: {message}")
 
     def run_test(self, name: str, method: str, endpoint: str, expected_status: int, 
-                 data: Optional[Dict] = None, headers: Optional[Dict] = None) -> tuple[bool, Dict]:
+                 data: Optional[Dict] = None, headers: Optional[Dict] = None, files: Optional[Dict] = None) -> tuple[bool, Dict]:
         """Run a single API test with comprehensive error handling"""
         url = f"{self.api_url}/{endpoint.lstrip('/')}"
         test_headers = self.session.headers.copy()
         
         if headers:
             test_headers.update(headers)
-            
-        if self.access_token:
-            test_headers['Authorization'] = f'Bearer {self.access_token}'
 
         self.tests_run += 1
         self.log(f"🔍 Testing {name} - {method} {endpoint}")
@@ -59,7 +51,12 @@ class ChatbotAPITester:
             if method == 'GET':
                 response = self.session.get(url, headers=test_headers)
             elif method == 'POST':
-                response = self.session.post(url, json=data, headers=test_headers)
+                if files:
+                    # For file uploads, don't use JSON content-type
+                    test_headers.pop('Content-Type', None)
+                    response = self.session.post(url, files=files, headers=test_headers)
+                else:
+                    response = self.session.post(url, json=data, headers=test_headers)
             elif method == 'PUT':
                 response = self.session.put(url, json=data, headers=test_headers)
             elif method == 'DELETE':
@@ -100,71 +97,25 @@ class ChatbotAPITester:
             })
             return False, {"error": str(e)}
 
-    def test_auth_flow(self) -> bool:
-        """Test complete authentication flow"""
-        self.log("🔐 Testing Authentication Flow")
+    def test_activation_flow(self) -> bool:
+        """Test product activation flow"""
+        self.log("🔑 Testing Product Activation Flow")
         
-        # Test user registration
+        # Test activation status (should be false initially)
         success, response = self.run_test(
-            "User Registration",
-            "POST",
-            "/auth/register",
-            200,
-            {
-                "email": self.test_email,
-                "password": self.test_password,
-                "name": "Test User"
-            }
-        )
-        
-        if success and "token" in response:
-            self.access_token = response["token"]
-            self.user_id = response["id"]
-            self.log(f"✅ Registration successful, got token")
-        else:
-            self.log("❌ Registration failed")
-            return False
-
-        # Test login with admin credentials
-        success, response = self.run_test(
-            "Admin Login",
-            "POST", 
-            "/auth/login",
-            200,
-            {
-                "email": self.admin_email,
-                "password": self.admin_password
-            }
-        )
-        
-        if success and "token" in response:
-            self.access_token = response["token"]
-            self.user_id = response["id"]
-            self.log(f"✅ Admin login successful")
-        else:
-            self.log("❌ Admin login failed")
-            return False
-
-        # Test /auth/me endpoint
-        success, response = self.run_test(
-            "Get Current User",
+            "Get Activation Status (Initial)",
             "GET",
-            "/auth/me", 
+            "/activation-status",
             200
         )
         
         if success:
-            self.log(f"✅ User info retrieved: {response.get('email', 'N/A')}")
+            self.log(f"✅ Initial activation status: {response.get('activated', False)}")
         else:
-            self.log("❌ Failed to get user info")
+            self.log("❌ Failed to get initial activation status")
             return False
 
-        return True
-
-    def test_activation(self) -> bool:
-        """Test product activation"""
-        self.log("🔑 Testing Product Activation")
-        
+        # Test product activation with valid key
         success, response = self.run_test(
             "Product Activation",
             "POST",
@@ -175,159 +126,277 @@ class ChatbotAPITester:
         
         if success and response.get("activated"):
             self.log("✅ Product activation successful")
-            return True
         else:
             self.log("❌ Product activation failed")
             return False
 
-    def test_bot_management(self) -> bool:
-        """Test bot CRUD operations"""
-        self.log("🤖 Testing Bot Management")
+        # Test activation status after activation
+        success, response = self.run_test(
+            "Get Activation Status (After Activation)",
+            "GET",
+            "/activation-status",
+            200
+        )
         
-        # Create bot
-        bot_config = {
-            "bot_name": "Test Bot",
-            "icon_text": "TB",
-            "welcome_message": "Hello! I'm a test bot.",
-            "ai_provider": "openai",
-            "ai_model": "gpt-4o-mini",
-            "accent_color": "#0052FF",
+        if success and response.get("activated"):
+            self.log("✅ Activation status confirmed")
+            return True
+        else:
+            self.log("❌ Activation status not updated")
+            return False
+
+    def test_admin_flow(self) -> bool:
+        """Test admin password setup and login"""
+        self.log("👤 Testing Admin Flow")
+        
+        # Set admin password
+        success, response = self.run_test(
+            "Set Admin Password",
+            "POST",
+            "/admin/set-password",
+            200,
+            {"password": self.admin_password}
+        )
+        
+        if success:
+            self.log("✅ Admin password set successfully")
+        else:
+            self.log("❌ Failed to set admin password")
+            return False
+
+        # Test admin login
+        success, response = self.run_test(
+            "Admin Login",
+            "POST",
+            "/admin/login",
+            200,
+            {"password": self.admin_password}
+        )
+        
+        if success and response.get("authenticated"):
+            self.log("✅ Admin login successful")
+            return True
+        else:
+            self.log("❌ Admin login failed")
+            return False
+
+    def test_setup_config(self) -> bool:
+        """Test setup configuration save and load"""
+        self.log("⚙️ Testing Setup Configuration")
+        
+        # Test initial load (should return defaults)
+        success, response = self.run_test(
+            "Load Setup Config (Initial)",
+            "GET",
+            "/setup/load",
+            200
+        )
+        
+        if success:
+            self.log(f"✅ Initial config loaded, setup_step: {response.get('setup_step', 1)}")
+        else:
+            self.log("❌ Failed to load initial config")
+            return False
+
+        # Test saving configuration
+        config_data = {
+            "bot_name": "Test Chatbot",
+            "icon_text": "TC",
+            "welcome_message": "Welcome to our test chatbot!",
+            "runtime_url": "http://localhost:3000",
+            "bind_host": "0.0.0.0",
+            "bind_port": "8001",
+            "allowed_domains": ["localhost:3000", "127.0.0.1:3000"],
+            "ai_provider": "placeholder",
+            "ai_model": "",
+            "custom_api_key": "",
+            "accent_color": "#14746F",
             "theme": "light",
-            "widget_position": "bottom-right"
+            "widget_position": "bottom-right",
+            "launcher_label": "Open assistant",
+            "avatar_mode": "initials",
+            "teaser_enabled": True,
+            "teaser_text": "Please ask me",
+            "border_radius": 24,
+            "faqs": [
+                {"question": "What is this?", "answer": "This is a test chatbot."},
+                {"question": "How does it work?", "answer": "It uses AI to answer questions."}
+            ],
+            "website_url": "https://example.com",
+            "setup_step": 8,
+            "setup_completed": True
         }
         
         success, response = self.run_test(
-            "Create Bot",
+            "Save Setup Config",
             "POST",
-            "/bots",
+            "/setup/save",
             200,
-            bot_config
+            config_data
         )
         
-        if success and "id" in response:
-            self.bot_id = response["id"]
-            self.log(f"✅ Bot created with ID: {self.bot_id}")
+        if success and response.get("widget_key"):
+            self.widget_key = response["widget_key"]
+            self.log(f"✅ Config saved successfully, widget_key: {self.widget_key}")
         else:
-            self.log("❌ Bot creation failed")
+            self.log("❌ Failed to save config")
             return False
 
-        # Get bots list
+        # Test loading saved configuration
         success, response = self.run_test(
-            "Get Bots List",
+            "Load Setup Config (After Save)",
             "GET",
-            "/bots",
+            "/setup/load",
             200
         )
         
-        if success and isinstance(response, list) and len(response) > 0:
-            self.log(f"✅ Retrieved {len(response)} bots")
+        if success and response.get("bot_name") == "Test Chatbot":
+            self.log("✅ Saved config loaded successfully")
+            return True
         else:
-            self.log("❌ Failed to get bots list")
+            self.log("❌ Failed to load saved config")
             return False
-
-        # Get specific bot
-        success, response = self.run_test(
-            "Get Bot by ID",
-            "GET",
-            f"/bots/{self.bot_id}",
-            200
-        )
-        
-        if success and response.get("id") == self.bot_id:
-            self.log("✅ Bot retrieved successfully")
-        else:
-            self.log("❌ Failed to get bot by ID")
-            return False
-
-        # Update bot
-        update_data = {**bot_config, "bot_name": "Updated Test Bot"}
-        success, response = self.run_test(
-            "Update Bot",
-            "PUT",
-            f"/bots/{self.bot_id}",
-            200,
-            update_data
-        )
-        
-        if success and response.get("bot_name") == "Updated Test Bot":
-            self.log("✅ Bot updated successfully")
-        else:
-            self.log("❌ Bot update failed")
-            return False
-
-        return True
 
     def test_chat_functionality(self) -> bool:
         """Test chat and AI response functionality"""
-        if not self.bot_id:
-            self.log("❌ No bot ID available for chat testing")
-            return False
-            
         self.log("💬 Testing Chat Functionality")
         
-        # Send chat message
+        # Send first chat message
         success, response = self.run_test(
             "Send Chat Message",
             "POST",
-            f"/chat/{self.bot_id}",
+            "/chat",
             200,
             {
-                "message": "Hello, can you help me?",
-                "conversation_id": None
+                "message": "Hello, can you help me with installation?",
+                "conversation_id": None,
+                "visitor_id": str(uuid.uuid4())
             }
         )
         
         if success and "ai_message" in response:
-            conversation_id = response.get("conversation_id")
+            self.conversation_id = response.get("conversation_id")
             self.log(f"✅ Chat message sent, got AI response")
             self.log(f"   AI Response: {response['ai_message']['content'][:100]}...")
-            
-            # Test conversation retrieval
-            success, conv_response = self.run_test(
-                "Get Conversations",
-                "GET",
-                f"/conversations/{self.bot_id}",
-                200
-            )
-            
-            if success and isinstance(conv_response, list):
-                self.log(f"✅ Retrieved {len(conv_response)} conversations")
-            else:
-                self.log("❌ Failed to get conversations")
-                return False
-                
-            # Test message retrieval
-            if conversation_id:
-                success, msg_response = self.run_test(
-                    "Get Messages",
-                    "GET",
-                    f"/messages/{conversation_id}",
-                    200
-                )
-                
-                if success and isinstance(msg_response, list):
-                    self.log(f"✅ Retrieved {len(msg_response)} messages")
-                else:
-                    self.log("❌ Failed to get messages")
-                    return False
-            
-            return True
         else:
             self.log("❌ Chat message failed")
             return False
 
+        # Test FAQ matching
+        success, response = self.run_test(
+            "Send FAQ Question",
+            "POST",
+            "/chat",
+            200,
+            {
+                "message": "What is this?",
+                "conversation_id": self.conversation_id,
+                "visitor_id": str(uuid.uuid4())
+            }
+        )
+        
+        if success and "ai_message" in response:
+            ai_response = response['ai_message']['content']
+            self.log(f"✅ FAQ question processed")
+            self.log(f"   AI Response: {ai_response[:100]}...")
+        else:
+            self.log("❌ FAQ question failed")
+            return False
+
+        # Test conversation retrieval
+        success, response = self.run_test(
+            "Get Conversations",
+            "GET",
+            "/conversations",
+            200
+        )
+        
+        if success and isinstance(response, list):
+            self.log(f"✅ Retrieved {len(response)} conversations")
+        else:
+            self.log("❌ Failed to get conversations")
+            return False
+
+        # Test message retrieval
+        if self.conversation_id:
+            success, response = self.run_test(
+                "Get Messages",
+                "GET",
+                f"/messages/{self.conversation_id}",
+                200
+            )
+            
+            if success and isinstance(response, list):
+                self.log(f"✅ Retrieved {len(response)} messages")
+                return True
+            else:
+                self.log("❌ Failed to get messages")
+                return False
+        
+        return True
+
+    def test_file_upload(self) -> bool:
+        """Test file upload functionality"""
+        self.log("📁 Testing File Upload")
+        
+        # Create a test text file
+        test_content = "This is a test document for the chatbot system. It contains information about installation and setup procedures."
+        
+        try:
+            # Test file upload using requests directly
+            url = f"{self.api_url}/upload"
+            files = {'file': ('test_document.txt', test_content, 'text/plain')}
+            
+            self.tests_run += 1
+            self.log("🔍 Testing Upload Text File - POST /upload")
+            
+            response = requests.post(url, files=files)
+            
+            if response.status_code == 200:
+                self.tests_passed += 1
+                self.log("✅ PASSED - Status: 200")
+                response_data = response.json()
+                file_id = response_data.get("id")
+                self.log(f"✅ File uploaded successfully, ID: {file_id}")
+                self.log(f"   Text extracted: {len(response_data.get('text_content', ''))} characters")
+            else:
+                self.log(f"❌ FAILED - Expected 200, got {response.status_code}")
+                self.log(f"   Response: {response.text[:200]}")
+                self.failed_tests.append({
+                    "test": "Upload Text File",
+                    "endpoint": "/upload",
+                    "expected": 200,
+                    "actual": response.status_code,
+                    "response": response.text[:200]
+                })
+                return False
+            # Test file listing
+            success, response = self.run_test(
+                "Get Uploaded Files",
+                "GET",
+                "/files",
+                200
+            )
+            
+            if success and isinstance(response, list) and len(response) > 0:
+                self.log(f"✅ Retrieved {len(response)} uploaded files")
+                return True
+            else:
+                self.log("❌ Failed to get uploaded files")
+                return False
+                
+        except Exception as e:
+            self.log(f"❌ File upload exception: {str(e)}")
+            return False
+
     def test_health_check(self) -> bool:
         """Test health check endpoint"""
-        if not self.bot_id:
-            self.log("❌ No bot ID available for health check")
-            return False
-            
         self.log("🏥 Testing Health Check")
         
         success, response = self.run_test(
             "Health Check",
             "GET",
-            f"/health/{self.bot_id}",
+            "/health",
             200
         )
         
@@ -342,135 +411,129 @@ class ChatbotAPITester:
             self.log("❌ Health check failed")
             return False
 
-    def test_file_upload(self) -> bool:
-        """Test file upload functionality"""
-        if not self.bot_id:
-            self.log("❌ No bot ID available for file upload")
-            return False
-            
-        self.log("📁 Testing File Upload")
-        
-        # Create a test text file
-        test_content = "This is a test document for the chatbot system."
-        
-        try:
-            # Use requests directly for file upload (different from JSON requests)
-            url = f"{self.api_url}/upload/{self.bot_id}"
-            headers = {'Authorization': f'Bearer {self.access_token}'}
-            
-            files = {'file': ('test.txt', test_content, 'text/plain')}
-            response = requests.post(url, files=files, headers=headers)
-            
-            self.tests_run += 1
-            
-            if response.status_code == 200:
-                self.tests_passed += 1
-                self.log("✅ File upload successful")
-                
-                # Test file listing
-                success, file_response = self.run_test(
-                    "Get Uploaded Files",
-                    "GET",
-                    f"/files/{self.bot_id}",
-                    200
-                )
-                
-                if success and isinstance(file_response, list):
-                    self.log(f"✅ Retrieved {len(file_response)} uploaded files")
-                    return True
-                else:
-                    self.log("❌ Failed to get uploaded files")
-                    return False
-            else:
-                self.log(f"❌ File upload failed - Status: {response.status_code}")
-                self.log(f"   Response: {response.text[:200]}")
-                self.failed_tests.append({
-                    "test": "File Upload",
-                    "endpoint": f"/upload/{self.bot_id}",
-                    "expected": 200,
-                    "actual": response.status_code,
-                    "response": response.text[:200]
-                })
-                return False
-                
-        except Exception as e:
-            self.log(f"❌ File upload exception: {str(e)}")
-            self.failed_tests.append({
-                "test": "File Upload",
-                "endpoint": f"/upload/{self.bot_id}",
-                "error": str(e)
-            })
-            return False
-
     def test_widget_endpoints(self) -> bool:
         """Test public widget endpoints"""
-        if not self.bot_id:
-            self.log("❌ No bot ID available for widget testing")
+        if not self.widget_key:
+            self.log("❌ No widget key available for widget testing")
             return False
             
         self.log("🔧 Testing Widget Endpoints")
-        
-        # First get the bot to find widget_key
-        success, bot_response = self.run_test(
-            "Get Bot for Widget Key",
-            "GET",
-            f"/bots/{self.bot_id}",
-            200
-        )
-        
-        if not success or "widget_key" not in bot_response:
-            self.log("❌ Could not get widget key")
-            return False
-            
-        widget_key = bot_response["widget_key"]
         
         # Test widget config endpoint (public, no auth needed)
         success, response = self.run_test(
             "Get Widget Config",
             "GET",
-            f"/widget/config/{widget_key}",
-            200,
-            headers={}  # No auth for public endpoint
+            f"/widget/config/{self.widget_key}",
+            200
         )
         
-        if success:
+        if success and response.get("bot_name"):
             self.log("✅ Widget config retrieved successfully")
         else:
             self.log("❌ Widget config retrieval failed")
             return False
-            
-        # Test embed code endpoint
+
+        # Test widget chat endpoint
         success, response = self.run_test(
-            "Get Embed Code",
-            "GET",
-            f"/embed/{self.bot_id}",
-            200
+            "Widget Chat",
+            "POST",
+            f"/widget/chat/{self.widget_key}",
+            200,
+            {
+                "message": "Hello from widget!",
+                "conversation_id": None,
+                "visitor_id": str(uuid.uuid4())
+            }
         )
         
-        if success and "loader_snippet" in response:
-            self.log("✅ Embed code generated successfully")
+        if success and "ai_message" in response:
+            self.log("✅ Widget chat working successfully")
             return True
         else:
-            self.log("❌ Embed code generation failed")
+            self.log("❌ Widget chat failed")
+            return False
+
+    def test_export_functionality(self) -> bool:
+        """Test chat export functionality"""
+        if not self.conversation_id:
+            self.log("❌ No conversation ID available for export testing")
+            return False
+            
+        self.log("📤 Testing Export Functionality")
+        
+        # Test JSON export
+        success, response = self.run_test(
+            "Export Chat (JSON)",
+            "POST",
+            "/export/conversation",
+            200,
+            {
+                "conversation_id": self.conversation_id,
+                "format": "json"
+            }
+        )
+        
+        if success:
+            self.log("✅ JSON export successful")
+        else:
+            self.log("❌ JSON export failed")
+            return False
+
+        # Test TXT export
+        success, response = self.run_test(
+            "Export Chat (TXT)",
+            "POST",
+            "/export/conversation",
+            200,
+            {
+                "conversation_id": self.conversation_id,
+                "format": "txt"
+            }
+        )
+        
+        if success:
+            self.log("✅ TXT export successful")
+        else:
+            self.log("❌ TXT export failed")
+            return False
+
+        # Test CSV export
+        success, response = self.run_test(
+            "Export Chat (CSV)",
+            "POST",
+            "/export/conversation",
+            200,
+            {
+                "conversation_id": self.conversation_id,
+                "format": "csv"
+            }
+        )
+        
+        if success:
+            self.log("✅ CSV export successful")
+            return True
+        else:
+            self.log("❌ CSV export failed")
             return False
 
     def run_all_tests(self) -> bool:
         """Run complete test suite"""
-        self.log("🚀 Starting Comprehensive Backend API Testing")
+        self.log("🚀 Starting AI Chatbot Installer Backend Testing")
         self.log(f"   Base URL: {self.base_url}")
         self.log(f"   API URL: {self.api_url}")
         
         test_results = []
         
-        # Run test suites
+        # Run test suites in order
         test_suites = [
-            ("Authentication Flow", self.test_auth_flow),
-            ("Product Activation", self.test_activation),
-            ("Bot Management", self.test_bot_management),
+            ("Activation Flow", self.test_activation_flow),
+            ("Admin Flow", self.test_admin_flow),
+            ("Setup Configuration", self.test_setup_config),
             ("Chat Functionality", self.test_chat_functionality),
-            ("Health Check", self.test_health_check),
             ("File Upload", self.test_file_upload),
+            ("Health Check", self.test_health_check),
             ("Widget Endpoints", self.test_widget_endpoints),
+            ("Export Functionality", self.test_export_functionality),
         ]
         
         for suite_name, test_func in test_suites:
@@ -529,7 +592,7 @@ class ChatbotAPITester:
 
 def main():
     """Main test execution"""
-    tester = ChatbotAPITester()
+    tester = ChatbotInstallerTester()
     
     try:
         success = tester.run_all_tests()

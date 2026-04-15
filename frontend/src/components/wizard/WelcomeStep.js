@@ -1,34 +1,50 @@
-import { Cpu, Database, Globe, Plugs } from "@phosphor-icons/react";
-
 export default function WelcomeStep() {
   return (
     <div data-testid="wizard-welcome-step">
-      <p className="uppercase text-xs tracking-[0.2em] text-[#71717A] font-body mb-2">Step 1 of 8</p>
-      <h1 className="font-heading text-4xl tracking-tight text-[#0A0A0A] mb-2">Welcome</h1>
-      <p className="text-[#71717A] font-body text-base mb-10 max-w-lg">
-        Set up your self-hosted chatbot utility. This guided installer configures admin protection, runtime URL, widget behavior, connectors, and embed generation.
-      </p>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-10">
-        {[
-          { icon: Database, title: "MongoDB Storage", desc: "Internal settings, chat history, and logs stored securely." },
-          { icon: Plugs, title: "Connector Layer", desc: "External connector for API, files, and website sources." },
-          { icon: Globe, title: "Widget Architecture", desc: "Widget communicates only with your chatbot backend." },
-          { icon: Cpu, title: "AI-Powered", desc: "Configurable AI providers including OpenAI, Ollama, and more." },
-        ].map((item, i) => (
-          <div key={i} className="border border-[#E4E4E7] rounded-md p-5 hover:shadow-sm transition-shadow duration-200">
-            <item.icon size={24} weight="regular" className="text-[#0052FF] mb-3" />
-            <h3 className="font-heading text-sm tracking-tight text-[#0A0A0A] mb-1">{item.title}</h3>
-            <p className="text-[#71717A] font-body text-xs leading-relaxed">{item.desc}</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Left */}
+        <div>
+          <span className="inline-block bg-[#e8f5e9] text-[#2e7d32] text-xs font-body font-medium px-3 py-1 rounded-full mb-4">
+            Local utility mode
+          </span>
+          <h2 className="font-heading text-2xl tracking-tight text-zinc-900 mb-3">
+            Set up your self-hosted chatbot utility
+          </h2>
+          <p className="text-sm text-zinc-500 font-body leading-relaxed mb-6">
+            This guided installer configures local admin protection, runtime URL, widget behavior, connectors, and embed generation with SQLite-first internal storage.
+          </p>
+          <div className="space-y-2">
+            {[
+              "SQLite-first internal storage for local installs",
+              "External connector layer prepared for API, files, and website sources",
+              "Widget → Backend → Connector layer architecture"
+            ].map((item, i) => (
+              <div key={i} className="bg-zinc-50 border border-zinc-200 rounded-lg px-4 py-3">
+                <p className="text-sm text-zinc-700 font-body">{item}</p>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </div>
 
-      <div className="bg-[#FAFAFA] border border-[#E4E4E7] rounded-md p-5">
-        <h3 className="font-heading text-sm tracking-tight text-[#0A0A0A] mb-2">Architecture</h3>
-        <p className="text-[#71717A] font-body text-xs leading-relaxed">
-          No direct widget-to-database connections. The browser only talks to your chatbot backend. Customer systems stay behind the connector layer.
-        </p>
+        {/* Right - Dark card */}
+        <div className="bg-zinc-900 rounded-xl p-6 text-white">
+          <h3 className="font-heading text-xl tracking-tight mb-3">Simple local-first architecture</h3>
+          <p className="text-sm text-zinc-300 font-body leading-relaxed mb-4">
+            Internal settings, embed keys, chat history, and logs are kept in SQLite. Customer systems stay behind the connector layer.
+          </p>
+          <div className="space-y-3">
+            <div className="bg-zinc-800 rounded-lg px-4 py-3">
+              <p className="text-sm text-zinc-300 font-body">
+                No direct widget-to-database connections. The browser only talks to your chatbot backend.
+              </p>
+            </div>
+            <div className="bg-zinc-800 rounded-lg px-4 py-3">
+              <p className="text-sm text-zinc-300 font-body">
+                MariaDB remains an optional advanced/server mode later, not a requirement for every install.
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -1,56 +1,57 @@
 import { useState } from "react";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Lock, Eye, EyeSlash } from "@phosphor-icons/react";
+import axios from "axios";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function AdminStep({ config, updateConfig }) {
-  const [showPw, setShowPw] = useState(false);
-  const [confirmPw, setConfirmPw] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSave = async () => {
+    if (!password) { setError("Enter a password"); return; }
+    if (password !== confirm) { setError("Passwords do not match"); return; }
+    setError("");
+    try {
+      await axios.post(`${API}/admin/set-password`, { password });
+      setSaved(true);
+    } catch { setError("Failed to save password"); }
+  };
 
   return (
     <div data-testid="wizard-admin-step">
-      <p className="uppercase text-xs tracking-[0.2em] text-[#71717A] font-body mb-2">Step 2 of 8</p>
-      <h1 className="font-heading text-4xl tracking-tight text-[#0A0A0A] mb-2">Admin</h1>
-      <p className="text-[#71717A] font-body text-base mb-8 max-w-lg">
+      <h2 className="font-heading text-xl tracking-tight text-zinc-900 mb-2">Create a local admin password</h2>
+      <p className="text-sm text-zinc-500 font-body mb-6">
         This password protects the control center and local configuration after setup completes.
       </p>
 
-      <div className="max-w-md space-y-5">
-        <div>
-          <Label className="text-sm font-body text-[#0A0A0A] mb-1.5 block">Admin password</Label>
-          <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" size={18} />
-            <Input
-              data-testid="admin-password-input"
-              type={showPw ? "text" : "password"}
-              placeholder="Enter admin password"
-              className="pl-10 pr-10 h-11 rounded-md border-[#E4E4E7]"
-            />
-            <button type="button" onClick={() => setShowPw(!showPw)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#0A0A0A]">
-              {showPw ? <EyeSlash size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-        </div>
-        <div>
-          <Label className="text-sm font-body text-[#0A0A0A] mb-1.5 block">Confirm password</Label>
-          <div className="relative">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" size={18} />
-            <Input
-              data-testid="admin-confirm-input"
-              type="password"
-              value={confirmPw}
-              onChange={e => setConfirmPw(e.target.value)}
-              placeholder="Confirm password"
-              className="pl-10 h-11 rounded-md border-[#E4E4E7]"
-            />
-          </div>
-        </div>
-      </div>
+      {error && <div className="bg-red-50 border border-red-200 text-red-600 text-sm px-3 py-2 rounded-lg mb-4 font-body">{error}</div>}
+      {saved && <div className="bg-green-50 border border-green-200 text-green-700 text-sm px-3 py-2 rounded-lg mb-4 font-body">Password saved successfully.</div>}
 
-      <div className="mt-8 bg-[#FAFAFA] border border-[#E4E4E7] rounded-md p-4">
-        <p className="text-xs text-[#71717A] font-body">
-          Admin credentials are stored securely and used to access the Control Center after setup.
-        </p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-lg">
+        <div>
+          <Label className="text-sm font-body text-zinc-700 mb-1.5 block">Admin password</Label>
+          <Input
+            data-testid="admin-password-input"
+            type="password" value={password} onChange={e => setPassword(e.target.value)}
+            onBlur={handleSave}
+            className="h-11 rounded-lg border-zinc-200"
+            placeholder="Enter password"
+          />
+        </div>
+        <div>
+          <Label className="text-sm font-body text-zinc-700 mb-1.5 block">Confirm password</Label>
+          <Input
+            data-testid="admin-confirm-input"
+            type="password" value={confirm} onChange={e => setConfirm(e.target.value)}
+            onBlur={handleSave}
+            className="h-11 rounded-lg border-zinc-200"
+            placeholder="Confirm password"
+          />
+        </div>
       </div>
     </div>
   );
