@@ -108,7 +108,7 @@ export default function WidgetPreview() {
           ))}
         </div>
       </main>
-      <div className="fixed bottom-4 left-4 bg-zinc-900 text-white text-xs font-body px-3 py-1.5 rounded-full shadow-lg z-[100]">
+      <div className="fixed bottom-4 left-4 bg-zinc-900 text-white text-xs font-body px-3 py-1.5 rounded-full shadow-lg z-[10]">
         Widget Preview Mode
       </div>
     </div>

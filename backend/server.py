@@ -911,7 +911,7 @@ WIDGET_JS_TEMPLATE = r"""
       '.cw-msg-bot{float:left;background:#fff;border:1px solid #e4e4e7;color:#222;padding:8px 12px;border-radius:16px 16px 16px 4px;font-size:13px;line-height:1.4;}',
       '.cw-msg-typing{float:left;background:#fff;border:1px solid #e4e4e7;color:#999;padding:8px 12px;border-radius:16px;font-size:13px;font-style:italic;}',
       '#cw-input-bar{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #e4e4e7;background:#fff;}',
-      '#cw-input{flex:1;border:1px solid #e4e4e7;border-radius:20px;padding:8px 14px;font-size:13px;outline:none;}',
+      '#cw-input{flex:1;border:1px solid #e4e4e7;border-radius:20px;padding:8px 14px;font-size:13px;outline:none;position:relative;z-index:2147483647;}',
       '#cw-input:focus{border-color:'+accent+';}',
       '#cw-send{width:36px;height:36px;border-radius:50%;background:'+accent+';color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;}',
       '#cw-send:disabled{opacity:0.5;cursor:default;}',
