@@ -274,9 +274,21 @@ async def generate_ai_response(config, user_message, history):
             return await _call_ollama(endpoint, model, system_msg, history, user_message)
         except Exception as e:
             logger.error(f"Ollama error: {e}")
+            # Smart fallback: try OpenAI if Ollama fails
+            if EMERGENT_KEY:
+                try:
+                    logger.info("Ollama failed, falling back to OpenAI...")
+                    from emergentintegrations.llm.chat import LlmChat, UserMessage
+                    system_msg = await _build_system_message(config, user_message)
+                    chat = LlmChat(api_key=EMERGENT_KEY, session_id=f"fallback-{datetime.now(timezone.utc).strftime('%Y%m%d%H')}", system_message=system_msg)
+                    chat.with_model("openai", "gpt-4o-mini")
+                    response = await chat.send_message(UserMessage(text=user_message))
+                    return f"{response}\n\n_[Ollama unavailable — answered via fallback AI]_"
+                except Exception as fallback_err:
+                    logger.error(f"Fallback AI also failed: {fallback_err}")
             if faq_answer:
                 return faq_answer
-            return f"Ollama connection failed ({e}). Check that server is running and endpoint is correct."
+            return f"Ollama connection failed ({e}). Check that server is running at {config.get('custom_api_endpoint', '?')} and model is available."
 
     # OpenAI / Anthropic / Gemini via Emergent
     try:
@@ -450,7 +462,7 @@ async def crawl_url(req: CrawlRequest):
 async def _call_ollama(endpoint: str, model: str, system_msg: str, messages: list, user_message: str) -> str:
     """Call Ollama API directly via HTTP."""
     if not endpoint:
-        raise ValueError("Ollama endpoint not configured")
+        raise ValueError("Ollama endpoint not configured. Set endpoint in Runtime > Ollama endpoint field.")
 
     ollama_url = endpoint.rstrip("/") + "/api/chat"
     ollama_messages = []
@@ -467,11 +479,57 @@ async def _call_ollama(endpoint: str, model: str, system_msg: str, messages: lis
         "stream": False
     }
 
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(ollama_url, json=payload)
+    async with httpx.AsyncClient(timeout=15) as http_client:
+        resp = await http_client.post(ollama_url, json=payload)
         resp.raise_for_status()
         data = resp.json()
         return data.get("message", {}).get("content", "No response from Ollama")
+
+
+class OllamaTestRequest(BaseModel):
+    endpoint: str = "http://10.10.10.24:11434"
+    model: str = "phi3.5"
+
+@api_router.post("/test-ollama")
+async def test_ollama_connection(req: OllamaTestRequest):
+    """Test Ollama server connectivity and model availability."""
+    endpoint = req.endpoint.rstrip("/")
+    results = {"endpoint": endpoint, "model": req.model, "checks": {}}
+
+    # Check 1: Server reachable
+    try:
+        async with httpx.AsyncClient(timeout=5) as http_client:
+            resp = await http_client.get(f"{endpoint}/api/tags")
+            resp.raise_for_status()
+            tags_data = resp.json()
+            models = [m.get("name", "") for m in tags_data.get("models", [])]
+            results["checks"]["server"] = {"status": "ok", "message": f"Server reachable. {len(models)} model(s) available."}
+            results["available_models"] = models
+    except httpx.ConnectError:
+        results["checks"]["server"] = {"status": "error", "message": f"Cannot connect to {endpoint}. Ensure Ollama is running and the IP/port is correct."}
+        return results
+    except httpx.TimeoutException:
+        results["checks"]["server"] = {"status": "error", "message": f"Connection timeout. Server at {endpoint} not responding."}
+        return results
+    except Exception as e:
+        results["checks"]["server"] = {"status": "error", "message": f"Connection failed: {str(e)}"}
+        return results
+
+    # Check 2: Model exists
+    model_found = any(req.model in m for m in models)
+    if model_found:
+        results["checks"]["model"] = {"status": "ok", "message": f"Model '{req.model}' is available."}
+    else:
+        results["checks"]["model"] = {"status": "warning", "message": f"Model '{req.model}' not found. Available: {', '.join(models[:5])}. You may need to run: ollama pull {req.model}"}
+
+    # Check 3: Test chat generation
+    try:
+        test_response = await _call_ollama(endpoint, req.model, "", [], "Say hello in one word.")
+        results["checks"]["generation"] = {"status": "ok", "message": f"Generation working. Test reply: {test_response[:100]}"}
+    except Exception as e:
+        results["checks"]["generation"] = {"status": "error", "message": f"Generation failed: {str(e)}"}
+
+    return results
 
 
 # ==================== FILE UPLOAD ====================
@@ -523,6 +581,18 @@ async def get_widget_config(widget_key: str):
         "require_auth", "auth_method", "auth_key"
     ]}
 
+def _build_ai_status(ai_mode, config):
+    if ai_mode == "placeholder":
+        return {"status": "warning", "message": "Placeholder reply mode active. Configure AI provider in Runtime."}
+    if ai_mode == "ollama":
+        ep = config.get("custom_api_endpoint", "") if config else ""
+        model = config.get("ai_model", "phi3.5") if config else "phi3.5"
+        if not ep:
+            return {"status": "warning", "message": "Ollama selected but no endpoint set."}
+        return {"status": "ok", "message": f"Ollama: {ep} (model: {model}). Fallback to OpenAI if unavailable."}
+    return {"status": "ok", "message": f"AI provider: {ai_mode}. Ready."}
+
+
 # ==================== HEALTH CHECK ====================
 @api_router.get("/health")
 async def health_check():
@@ -539,7 +609,7 @@ async def health_check():
     return {
         "application_status": {"status": "ok", "message": "Control utility is running."},
         "widget_status": {"status": "ok" if (has_config and config.get("widget_key")) else "warning", "message": "Widget key and iframe runtime are available." if has_config else "Widget not configured."},
-        "ai_provider": {"status": "warning" if ai_mode == "placeholder" else "ok", "message": "Placeholder reply mode remains active in this phase." if ai_mode == "placeholder" else "AI provider configured."},
+        "ai_provider": _build_ai_status(ai_mode, config),
         "connector_status": {"status": "ok" if (has_faq or has_url) else "warning", "message": ("Manual FAQ and connector layer are ready." + (" Website crawled." if has_crawl else "")) if (has_faq or has_url) else "No connectors configured."},
         "backend_status": {"status": "ok", "message": "FastAPI backend is active under supervisor."},
         "internal_storage": {"status": "ok", "message": "MongoDB internal storage is active."},

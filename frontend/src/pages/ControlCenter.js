@@ -302,12 +302,23 @@ export default function ControlCenter() {
                 <>
                   <div>
                     <Label className="text-sm font-body text-zinc-600 mb-1 block">Model</Label>
-                    <Input value={config.ai_model} onChange={e => saveConfig({ ai_model: e.target.value })} className="h-10 rounded-lg border-zinc-200 font-mono text-sm" />
+                    <Input value={config.ai_model} onChange={e => saveConfig({ ai_model: e.target.value })} className="h-10 rounded-lg border-zinc-200 font-mono text-sm"
+                      placeholder={config.ai_provider === "ollama" ? "phi3.5" : "gpt-4o-mini"} />
                   </div>
-                  <div>
-                    <Label className="text-sm font-body text-zinc-600 mb-1 block">API key</Label>
-                    <Input type="password" value={config.custom_api_key} onChange={e => saveConfig({ custom_api_key: e.target.value })} className="h-10 rounded-lg border-zinc-200" placeholder="Leave empty for default" />
-                  </div>
+                  {config.ai_provider === "ollama" && (
+                    <div>
+                      <Label className="text-sm font-body text-zinc-600 mb-1 block">Ollama endpoint</Label>
+                      <Input value={config.custom_api_endpoint} onChange={e => saveConfig({ custom_api_endpoint: e.target.value })}
+                        className="h-10 rounded-lg border-zinc-200 font-mono text-sm" placeholder="http://10.10.10.24:11434" />
+                      <p className="text-xs text-amber-600 font-body mt-1">Smart fallback: If Ollama unavailable, auto-uses OpenAI as backup.</p>
+                    </div>
+                  )}
+                  {config.ai_provider !== "ollama" && (
+                    <div>
+                      <Label className="text-sm font-body text-zinc-600 mb-1 block">API key</Label>
+                      <Input type="password" value={config.custom_api_key} onChange={e => saveConfig({ custom_api_key: e.target.value })} className="h-10 rounded-lg border-zinc-200" placeholder="Leave empty for default" />
+                    </div>
+                  )}
                 </>
               )}
             </div>
