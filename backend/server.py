@@ -2,7 +2,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, UploadFile, File
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, HTMLResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
@@ -1042,6 +1042,101 @@ async def get_analytics_summary():
         "popular_questions": questions[:10],
         "recent_events": recent
     }
+
+
+# ==================== REVERSE PROXY (AUTO-INJECTION) ====================
+from urllib.parse import urljoin, urlparse, quote, unquote
+import re as _re
+
+
+@api_router.post("/proxy/activate")
+async def activate_proxy():
+    """Activate the reverse proxy for the configured target app domain."""
+    config = await db.setup_config.find_one({"type": "bot_config"}, {"_id": 0})
+    if not config:
+        raise HTTPException(status_code=400, detail="Bot not configured.")
+
+    target_domain = config.get("target_app_domain", "") or config.get("website_url", "")
+    if not target_domain:
+        raise HTTPException(status_code=400, detail="No target domain configured.")
+
+    widget_key = config.get("widget_key", "")
+    runtime_url = config.get("runtime_url", "") or ""
+    encoded_domain = quote(target_domain, safe="")
+
+    return {
+        "proxy_url": f"{runtime_url}/api/proxy/site/{encoded_domain}",
+        "target_domain": target_domain,
+        "widget_key": widget_key,
+        "instructions": "Access your website through this proxy URL. The chatbot is automatically injected. It will NOT appear on login pages."
+    }
+
+
+@app.get("/api/proxy/site/{target_url:path}")
+async def reverse_proxy(target_url: str, request: Request):
+    """Reverse proxy: fetches target website and injects chatbot widget.js."""
+    target = unquote(target_url)
+    # Fix double-slash stripping by FastAPI path params
+    if target.startswith("https:/") and not target.startswith("https://"):
+        target = target.replace("https:/", "https://", 1)
+    if target.startswith("http:/") and not target.startswith("http://"):
+        target = target.replace("http:/", "http://", 1)
+    if not target.startswith("http"):
+        target = "https://" + target
+
+    config = await db.setup_config.find_one({"type": "bot_config"}, {"_id": 0})
+    widget_key = config.get("widget_key", "") if config else ""
+    runtime_url = config.get("runtime_url", "") if config else ""
+
+    query_string = str(request.query_params)
+    if query_string:
+        target += ("&" if "?" in target else "?") + query_string
+
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True, verify=False) as http_client:
+            headers = {
+                "User-Agent": request.headers.get("User-Agent", "ChatbotProxy/1.0"),
+                "Accept": request.headers.get("Accept", "*/*"),
+                "Accept-Language": request.headers.get("Accept-Language", "en"),
+            }
+            cookie_header = request.headers.get("Cookie", "")
+            if cookie_header:
+                headers["Cookie"] = cookie_header
+
+            resp = await http_client.get(target, headers=headers)
+
+        content_type = resp.headers.get("content-type", "text/html")
+
+        if "text/html" not in content_type:
+            return Response(content=resp.content, media_type=content_type, status_code=resp.status_code)
+
+        html = resp.text
+        parsed_target = urlparse(target)
+        base_origin = f"{parsed_target.scheme}://{parsed_target.netloc}"
+
+        base_tag = f'<base href="{base_origin}/" target="_self" />'
+        html = _re.sub(r'(<head[^>]*>)', rf'\1{base_tag}', html, count=1, flags=_re.IGNORECASE)
+
+        widget_injection = f'''
+<script>
+window.ChatbotWidgetConfig = {{ widgetKey: '{widget_key}', apiUrl: '{runtime_url}' }};
+</script>
+<script src="{runtime_url}/api/widget.js" async></script>
+'''
+        html = _re.sub(r'(</body>)', rf'{widget_injection}\1', html, count=1, flags=_re.IGNORECASE)
+        if widget_injection not in html:
+            html += widget_injection
+
+        return HTMLResponse(content=html, status_code=resp.status_code)
+
+    except Exception as e:
+        logger.error(f"Proxy error for {target}: {e}")
+        return HTMLResponse(
+            content=f"<html><body><h2>Cannot load website</h2><p>{target}</p><p>{e}</p></body></html>",
+            status_code=502
+        )
+
+
 @app.on_event("startup")
 async def startup():
     try:
@@ -1107,9 +1202,28 @@ WIDGET_JS_TEMPLATE = r"""
 
   function esc(s) { var d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
 
+  function isLoginPage() {
+    // Detect login pages by URL patterns
+    var path = window.location.pathname.toLowerCase();
+    var loginPaths = ['/login', '/signin', '/sign-in', '/log-in', '/auth', '/authenticate', '/sso', '/cas/login'];
+    for (var i = 0; i < loginPaths.length; i++) {
+      if (path.indexOf(loginPaths[i]) !== -1) return true;
+    }
+    // Detect login pages by page title
+    var title = (document.title || '').toLowerCase();
+    if (title.indexOf('log in') !== -1 || title.indexOf('login') !== -1 || title.indexOf('sign in') !== -1) return true;
+    // Detect login form (password input without many other fields)
+    var pwInputs = document.querySelectorAll('input[type="password"]');
+    var allInputs = document.querySelectorAll('input:not([type="hidden"])');
+    if (pwInputs.length > 0 && allInputs.length <= 4) return true;
+    return false;
+  }
+
   function buildWidget() {
     if (!cfg) return;
     if (!checkAuth()) return;
+    // Auto-detect and skip login pages
+    if (isLoginPage()) { console.log('ChatbotWidget: Login page detected, widget hidden.'); return; }
 
     var accent = cfg.accent_color || '#14746F';
     var radius = (cfg.border_radius || 24) + 'px';
