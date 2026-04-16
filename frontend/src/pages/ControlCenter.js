@@ -7,7 +7,7 @@ import { Label } from "../components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import {
   CheckCircle, SignOut, Gear, Plugs, ChatCircleDots, Code, Lock, ChartBar,
-  DownloadSimple, Globe, Database, PlugsConnected,
+  DownloadSimple, Globe, Database, PlugsConnected, PuzzlePiece, Copy,
 } from "@phosphor-icons/react";
 import { motion } from "framer-motion";
 import axios from "axios";
@@ -382,16 +382,74 @@ export default function ControlCenter() {
 
           {tab === "embed" && (
             <div data-testid="cc-embed">
-              <h2 className="font-heading text-2xl tracking-tight text-zinc-900 mb-6">Embed</h2>
-              {/* Install notice */}
-              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-6 text-xs text-amber-700 font-body">
-                Paste the code below before <code className="bg-amber-100 px-1 rounded">&lt;/body&gt;</code> in your website HTML. For PHP: add to footer.php or template.php.
-              </div>
+              <h2 className="font-heading text-2xl tracking-tight text-zinc-900 mb-4">Install Chatbot</h2>
+              <p className="text-sm text-zinc-500 font-body mb-6">Choose how to install the chatbot on your website. No source code access needed.</p>
+
               <div className="mb-4">
                 <p className="text-xs text-zinc-400 font-body mb-1">Widget Key</p>
                 <code className="bg-zinc-950 text-zinc-300 px-3 py-1.5 rounded-lg text-sm font-mono">{config.widget_key}</code>
               </div>
-              <pre className="bg-zinc-950 text-zinc-300 p-4 rounded-xl text-xs font-mono overflow-x-auto leading-relaxed mb-6">
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                {/* Chrome Extension - Recommended */}
+                <div className="border-2 border-zinc-900 rounded-xl p-4 relative">
+                  <span className="absolute -top-2 left-3 bg-zinc-900 text-white text-[9px] font-body px-2 py-0.5 rounded-full">RECOMMENDED</span>
+                  <h3 className="font-heading text-sm text-zinc-900 mb-1 mt-1">Chrome / Edge Extension</h3>
+                  <p className="text-[11px] text-zinc-500 font-body mb-3">No code needed. Auto-injects on your domains.</p>
+                  <Button onClick={() => window.open(`${API}/chrome-extension`, "_blank")}
+                    className="w-full bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg h-9 text-xs" data-testid="dl-ext-btn">
+                    <DownloadSimple size={12} className="mr-1" /> Download Extension (.zip)
+                  </Button>
+                </div>
+
+                {/* Bookmarklet */}
+                <div className="border border-zinc-200 rounded-xl p-4">
+                  <h3 className="font-heading text-sm text-zinc-900 mb-1">Bookmarklet</h3>
+                  <p className="text-[11px] text-zinc-500 font-body mb-3">Drag to bookmark bar, click to activate.</p>
+                  <Button onClick={async () => {
+                    try {
+                      const { data } = await axios.get(`${API}/bookmarklet`);
+                      await navigator.clipboard.writeText(data.bookmarklet);
+                      alert("Bookmarklet copied! Create a new bookmark and paste as URL.");
+                    } catch (err) { console.error(err); }
+                  }} variant="outline" className="w-full border-zinc-200 text-zinc-700 h-9 text-xs rounded-lg" data-testid="bm-copy-btn">
+                    <Copy size={12} className="mr-1" /> Copy Bookmarklet
+                  </Button>
+                </div>
+
+                {/* Tampermonkey */}
+                <div className="border border-zinc-200 rounded-xl p-4">
+                  <h3 className="font-heading text-sm text-zinc-900 mb-1">Tampermonkey Userscript</h3>
+                  <p className="text-[11px] text-zinc-500 font-body mb-3">Auto-runs on configured domains.</p>
+                  <Button onClick={() => window.open(`${API}/userscript`, "_blank")}
+                    variant="outline" className="w-full border-zinc-200 text-zinc-700 h-9 text-xs rounded-lg" data-testid="dl-us-btn">
+                    <DownloadSimple size={12} className="mr-1" /> Download Userscript
+                  </Button>
+                </div>
+
+                {/* WordPress */}
+                <div className="border border-zinc-200 rounded-xl p-4">
+                  <h3 className="font-heading text-sm text-zinc-900 mb-1">WordPress Plugin</h3>
+                  <p className="text-[11px] text-zinc-500 font-body mb-3">Upload via WP Admin &gt; Plugins.</p>
+                  <Button onClick={downloadWpPlugin} variant="outline"
+                    className="w-full border-zinc-200 text-zinc-700 h-9 text-xs rounded-lg" data-testid="wp-download-btn">
+                    <DownloadSimple size={12} className="mr-1" /> Download Plugin (.zip)
+                  </Button>
+                </div>
+              </div>
+
+              {/* Live Preview */}
+              <Button onClick={openWidgetPreview} variant="outline"
+                className="border-zinc-200 text-zinc-700 h-10 rounded-lg text-sm mb-6" data-testid="preview-btn">
+                <Globe size={14} className="mr-1.5" /> Open Live Preview
+              </Button>
+
+              {/* Manual code (collapsed) */}
+              <details className="border border-zinc-200 rounded-xl">
+                <summary className="px-4 py-3 text-xs text-zinc-500 font-body cursor-pointer hover:bg-zinc-50">
+                  Advanced: Manual embed code (for developers with source code access)
+                </summary>
+                <pre className="bg-zinc-950 text-zinc-300 p-4 text-[11px] font-mono overflow-x-auto leading-relaxed rounded-b-xl">
 {`<script>
 (function(){
   var w=document.createElement('script');
@@ -401,20 +459,8 @@ export default function ControlCenter() {
   document.head.appendChild(w);
 })();
 </script>`}
-              </pre>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <Button onClick={openWidgetPreview} variant="outline"
-                  className="border-zinc-200 text-zinc-700 h-10 rounded-lg text-sm" data-testid="preview-btn">
-                  <Globe size={14} className="mr-1.5" /> Live Preview
-                </Button>
-                <Button onClick={downloadWpPlugin} variant="outline"
-                  className="border-zinc-200 text-zinc-700 h-10 rounded-lg text-sm" data-testid="wp-download-btn">
-                  <DownloadSimple size={14} className="mr-1.5" /> WordPress Plugin (.zip)
-                </Button>
-                <Button variant="outline" className="border-zinc-200 text-zinc-700 h-10 rounded-lg text-sm opacity-50" disabled>
-                  <Code size={14} className="mr-1.5" /> GTM Snippet
-                </Button>
-              </div>
+                </pre>
+              </details>
             </div>
           )}
 

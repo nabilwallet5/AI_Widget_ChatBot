@@ -649,6 +649,227 @@ Runtime URL: {runtime_url}
     )
 
 
+# ==================== CHROME EXTENSION ZIP ====================
+@api_router.get("/chrome-extension")
+async def generate_chrome_extension():
+    """Generate a Chrome Extension .zip that injects the chatbot widget on configured domains."""
+    config = await db.setup_config.find_one({"type": "bot_config"}, {"_id": 0})
+    if not config:
+        raise HTTPException(status_code=400, detail="Bot not configured.")
+
+    widget_key = config.get("widget_key", "")
+    runtime_url = config.get("runtime_url", "") or "https://chatbot-install-hub.preview.emergentagent.com"
+    bot_name = config.get("bot_name", "Chatbot Widget")
+    domains = config.get("allowed_domains", [])
+    # Build match patterns for domains
+    match_patterns = []
+    for d in domains:
+        d = d.strip()
+        if not d:
+            continue
+        if d.startswith("http"):
+            match_patterns.append(d.rstrip("/") + "/*")
+        else:
+            match_patterns.append(f"https://{d}/*")
+            match_patterns.append(f"http://{d}/*")
+    if not match_patterns:
+        match_patterns = ["<all_urls>"]
+
+    manifest = json.dumps({
+        "manifest_version": 3,
+        "name": bot_name,
+        "version": "1.0.0",
+        "description": f"AI Chatbot Widget - {bot_name}",
+        "permissions": ["activeTab", "storage"],
+        "content_scripts": [{
+            "matches": match_patterns,
+            "js": ["content.js"],
+            "run_at": "document_idle"
+        }],
+        "action": {
+            "default_popup": "popup.html",
+            "default_icon": "icon.png"
+        },
+        "icons": {"48": "icon.png", "128": "icon.png"}
+    }, indent=2)
+
+    content_js = f'''// {bot_name} - Chatbot Widget Injector
+(function() {{
+  if (window.__cw_ext_loaded) return;
+  window.__cw_ext_loaded = true;
+
+  // Check if extension is enabled
+  chrome.storage.sync.get(['cw_enabled', 'cw_widget_key'], function(result) {{
+    var enabled = result.cw_enabled !== false; // default enabled
+    var widgetKey = result.cw_widget_key || '{widget_key}';
+    if (!enabled || !widgetKey) return;
+
+    var script = document.createElement('script');
+    script.src = '{runtime_url}/api/widget.js';
+    script.setAttribute('data-widget-key', widgetKey);
+    script.async = true;
+    document.head.appendChild(script);
+  }});
+}})();
+'''
+
+    popup_html = f'''<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body {{ width:280px; padding:16px; font-family:-apple-system,sans-serif; margin:0; }}
+    h2 {{ font-size:16px; margin:0 0 12px; color:#111; }}
+    .status {{ display:flex; align-items:center; gap:8px; margin-bottom:16px; padding:10px; background:#f5f5f5; border-radius:8px; }}
+    .dot {{ width:8px; height:8px; border-radius:50%; }}
+    .dot.on {{ background:#22c55e; }}
+    .dot.off {{ background:#ef4444; }}
+    label {{ font-size:12px; color:#666; display:block; margin-bottom:4px; }}
+    input {{ width:100%; padding:8px; border:1px solid #ddd; border-radius:6px; font-size:12px; box-sizing:border-box; margin-bottom:12px; }}
+    button {{ width:100%; padding:8px; border:none; border-radius:6px; cursor:pointer; font-size:13px; font-weight:500; }}
+    .btn-primary {{ background:#14746F; color:white; }}
+    .btn-danger {{ background:#ef4444; color:white; }}
+    .info {{ font-size:10px; color:#999; margin-top:8px; }}
+  </style>
+</head>
+<body>
+  <h2>{bot_name}</h2>
+  <div class="status">
+    <div class="dot" id="statusDot"></div>
+    <span id="statusText" style="font-size:13px;color:#333;"></span>
+  </div>
+  <label>Widget Key</label>
+  <input type="text" id="widgetKey" value="{widget_key}" />
+  <button class="btn-primary" id="toggleBtn"></button>
+  <p class="info">The chatbot widget will appear on configured websites when enabled.</p>
+
+  <script>
+    var keyInput = document.getElementById('widgetKey');
+    var toggleBtn = document.getElementById('toggleBtn');
+    var dot = document.getElementById('statusDot');
+    var statusText = document.getElementById('statusText');
+
+    function updateUI(enabled) {{
+      dot.className = 'dot ' + (enabled ? 'on' : 'off');
+      statusText.textContent = enabled ? 'Active' : 'Disabled';
+      toggleBtn.textContent = enabled ? 'Disable Widget' : 'Enable Widget';
+      toggleBtn.className = enabled ? 'btn-danger' : 'btn-primary';
+    }}
+
+    chrome.storage.sync.get(['cw_enabled', 'cw_widget_key'], function(r) {{
+      var enabled = r.cw_enabled !== false;
+      keyInput.value = r.cw_widget_key || '{widget_key}';
+      updateUI(enabled);
+    }});
+
+    toggleBtn.addEventListener('click', function() {{
+      chrome.storage.sync.get(['cw_enabled'], function(r) {{
+        var newState = r.cw_enabled === false;
+        chrome.storage.sync.set({{ cw_enabled: newState, cw_widget_key: keyInput.value }});
+        updateUI(newState);
+      }});
+    }});
+
+    keyInput.addEventListener('change', function() {{
+      chrome.storage.sync.set({{ cw_widget_key: keyInput.value }});
+    }});
+  </script>
+</body>
+</html>'''
+
+    # Simple icon (48x48 green circle PNG)
+    import base64
+    icon_b64 = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABHNCSVQICAgIfAhkiAAAAMBJREFUaIHt2DEKwCAQRdHx/peeLGBhI4QkZnT+K6y0uCAiIiIiIvLfbH3AxuSM6z6TOzqvA2atPgIgAAIgAAIgAAIgAAIg4N8BW/Pjm5Mzpge0egFV0ANafQ+o9T2g1gug1vcA4AwAgDMAAM4AADgDAOAMAIAzAADOAAA4AwDgDACAMwAAzgAAOAMA4AwAgDMAAO/+DqilB9T+/BhQ6wVQ63tAre8Btb4H1Poe0OoFUOsFUEtERERE5MceRhQwwypljFMAAAAASUVORK5CYII="
+    icon_data = base64.b64decode(icon_b64)
+
+    import zipfile
+    zip_buffer = _io.BytesIO()
+    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("chatbot-widget-extension/manifest.json", manifest)
+        zf.writestr("chatbot-widget-extension/content.js", content_js)
+        zf.writestr("chatbot-widget-extension/popup.html", popup_html)
+        zf.writestr("chatbot-widget-extension/icon.png", icon_data)
+    zip_buffer.seek(0)
+
+    return Response(
+        content=zip_buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=chatbot-widget-extension.zip"}
+    )
+
+
+# ==================== BOOKMARKLET ====================
+@api_router.get("/bookmarklet")
+async def get_bookmarklet():
+    """Generate a bookmarklet URL that injects the chatbot widget."""
+    config = await db.setup_config.find_one({"type": "bot_config"}, {"_id": 0})
+    if not config:
+        raise HTTPException(status_code=400, detail="Bot not configured.")
+
+    widget_key = config.get("widget_key", "")
+    runtime_url = config.get("runtime_url", "") or "https://chatbot-install-hub.preview.emergentagent.com"
+
+    bookmarklet_code = f"javascript:void((function(){{if(window.__cw_loaded)return;var s=document.createElement('script');s.src='{runtime_url}/api/widget.js';s.setAttribute('data-widget-key','{widget_key}');document.head.appendChild(s)}})())"
+
+    return {
+        "bookmarklet": bookmarklet_code,
+        "instructions": "Drag this link to your bookmark bar. Click it on any page to activate the chatbot."
+    }
+
+
+# ==================== USERSCRIPT (TAMPERMONKEY/GREASEMONKEY) ====================
+@api_router.get("/userscript")
+async def get_userscript():
+    """Generate a Tampermonkey/Greasemonkey userscript."""
+    config = await db.setup_config.find_one({"type": "bot_config"}, {"_id": 0})
+    if not config:
+        raise HTTPException(status_code=400, detail="Bot not configured.")
+
+    widget_key = config.get("widget_key", "")
+    runtime_url = config.get("runtime_url", "") or "https://chatbot-install-hub.preview.emergentagent.com"
+    bot_name = config.get("bot_name", "Chatbot Widget")
+    domains = config.get("allowed_domains", [])
+
+    match_lines = []
+    for d in domains:
+        d = d.strip()
+        if not d:
+            continue
+        if d.startswith("http"):
+            match_lines.append(f"// @match        {d.rstrip('/')}/*")
+        else:
+            match_lines.append(f"// @match        https://{d}/*")
+            match_lines.append(f"// @match        http://{d}/*")
+    if not match_lines:
+        match_lines = ["// @match        *://*/*"]
+
+    script = f'''// ==UserScript==
+// @name         {bot_name}
+// @namespace    chatbot-widget
+// @version      1.0.0
+// @description  AI Chatbot Widget - {bot_name}
+{chr(10).join(match_lines)}
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+(function() {{
+    'use strict';
+    if (window.__cw_loaded) return;
+    var s = document.createElement('script');
+    s.src = '{runtime_url}/api/widget.js';
+    s.setAttribute('data-widget-key', '{widget_key}');
+    s.async = true;
+    document.head.appendChild(s);
+}})();
+'''
+
+    return Response(
+        content=script,
+        media_type="text/javascript",
+        headers={"Content-Disposition": f"attachment; filename={bot_name.replace(' ', '_')}.user.js"}
+    )
+
+
 # ==================== MARIADB EXTERNAL CONNECTOR ====================
 async def _query_target_database(config: dict, search_term: str = "") -> str:
     """Query the target app's MariaDB/MySQL database for live data."""
