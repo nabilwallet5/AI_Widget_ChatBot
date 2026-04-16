@@ -383,6 +383,10 @@ export default function ControlCenter() {
           {tab === "embed" && (
             <div data-testid="cc-embed">
               <h2 className="font-heading text-2xl tracking-tight text-zinc-900 mb-6">Embed</h2>
+              {/* Install notice */}
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-6 text-xs text-amber-700 font-body">
+                Paste the code below before <code className="bg-amber-100 px-1 rounded">&lt;/body&gt;</code> in your website HTML. For PHP: add to footer.php or template.php.
+              </div>
               <div className="mb-4">
                 <p className="text-xs text-zinc-400 font-body mb-1">Widget Key</p>
                 <code className="bg-zinc-950 text-zinc-300 px-3 py-1.5 rounded-lg text-sm font-mono">{config.widget_key}</code>
@@ -391,7 +395,7 @@ export default function ControlCenter() {
 {`<script>
 (function(){
   var w=document.createElement('script');
-  w.src='${config.runtime_url || ""}/widget.js';
+  w.src='${process.env.REACT_APP_BACKEND_URL}/api/widget.js';
   w.setAttribute('data-widget-key','${config.widget_key || ""}');
   w.async=true;
   document.head.appendChild(w);

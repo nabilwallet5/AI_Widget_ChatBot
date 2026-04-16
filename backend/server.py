@@ -842,6 +842,8 @@ async def shutdown():
 # ==================== WIDGET.JS (EMBEDDABLE) ====================
 WIDGET_JS_TEMPLATE = r"""
 (function(){
+  if (window.__cw_loaded) return;
+  window.__cw_loaded = true;
   var WIDGET_KEY = document.currentScript?.getAttribute('data-widget-key') || '';
   var API_BASE = document.currentScript?.src?.replace(/\/api\/widget\.js.*/, '') || '';
   if (window.ChatbotWidgetConfig) {

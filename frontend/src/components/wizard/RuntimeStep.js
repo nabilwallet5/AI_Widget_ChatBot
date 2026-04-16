@@ -21,7 +21,7 @@ export default function RuntimeStep({ config, updateConfig }) {
               onChange={e => updateConfig({ runtime_url: e.target.value })}
               className="h-11 rounded-lg border-zinc-200 font-mono text-sm"
               placeholder="https://chatbot.company.com" />
-            <p className="text-xs text-zinc-400 font-body mt-1">Use the URL you want embed generation and widget runtime to use consistently. Example: https://chatbot.company.com</p>
+            <p className="text-xs text-zinc-400 font-body mt-1">This is where the chatbot backend runs (NOT your website URL). The widget.js and chat API are served from here.</p>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
